@@ -237,12 +237,16 @@ func (s *AssetService) ImportFromImageGen(userID uint, imageGenID uint) (*models
 	}
 
 	category := "图片素材"
+	var dramaID *uint
+	if imageGen.DramaID != nil && *imageGen.DramaID != 0 {
+		dramaID = imageGen.DramaID
+	}
 	asset := &models.Asset{
 		UserID:     userID,
 		Name:       fmt.Sprintf("Image_%d", imageGen.ID),
 		Type:       models.AssetTypeImage,
 		URL:        *imageGen.ImageURL,
-		DramaID:    imageGen.DramaID,
+		DramaID:    dramaID,
 		Category:   &category,
 		ImageGenID: &imageGenID,
 		Width:      imageGen.Width,
@@ -274,8 +278,8 @@ func (s *AssetService) ImportFromVideoGen(userID uint, videoGenID uint) (*models
 	}
 
 	var dramaID *uint
-	if videoGen.DramaID != 0 {
-		dramaID = &videoGen.DramaID
+	if videoGen.DramaID != nil && *videoGen.DramaID > 0 {
+		dramaID = videoGen.DramaID
 	}
 	category := "视频素材"
 

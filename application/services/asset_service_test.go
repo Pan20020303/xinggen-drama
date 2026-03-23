@@ -111,6 +111,39 @@ func TestAssetService_ImportFromImageGenAllowsToolImagesWithoutDrama(t *testing.
 	}
 }
 
+func TestAssetService_ImportFromImageGenTreatsZeroDramaIDAsNil(t *testing.T) {
+	db := newAssetServiceTestDB(t)
+	svc := NewAssetService(db, logger.NewLogger(true))
+
+	imageURL := "https://example.com/tool-image-zero-drama.png"
+	zeroDramaID := uint(0)
+	imageGen := models.ImageGeneration{
+		UserID:      9,
+		DramaID:     &zeroDramaID,
+		ImageType:   "toolbox",
+		Provider:    "openai",
+		Prompt:      "tool image zero drama",
+		Model:       "seedream",
+		Size:        "1024x1024",
+		Quality:     "standard",
+		Status:      models.ImageStatusCompleted,
+		ImageURL:    &imageURL,
+		CompletedAt: ptrTime(time.Now()),
+	}
+
+	if err := db.Create(&imageGen).Error; err != nil {
+		t.Fatalf("failed to seed image gen: %v", err)
+	}
+
+	asset, err := svc.ImportFromImageGen(9, imageGen.ID)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if asset.DramaID != nil {
+		t.Fatalf("expected nil drama_id when source drama_id is 0, got %#v", asset.DramaID)
+	}
+}
+
 func TestAssetService_UpdateAssetCanToggleFavorite(t *testing.T) {
 	db := newAssetServiceTestDB(t)
 	svc := NewAssetService(db, logger.NewLogger(true))

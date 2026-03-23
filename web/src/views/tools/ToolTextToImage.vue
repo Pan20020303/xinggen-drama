@@ -488,7 +488,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
   Check,
@@ -547,6 +547,7 @@ type PreviewItem =
   | { kind: 'generated-group'; images: ImageGeneration[]; currentIndex: number }
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 const pricingStore = usePricingStore()
 
@@ -944,6 +945,13 @@ const resetToolForm = () => {
   form.model = modelOptions.value[0]?.value || ''
 }
 
+const resolveGenerationMode = (value: unknown): GenerationMode =>
+  value === 'reference' ? 'reference' : 'text'
+
+const applyGenerationModeFromRoute = () => {
+  generationMode.value = resolveGenerationMode(route.query.mode)
+}
+
 const ensureDefaultSelections = () => {
   if (!form.model && modelOptions.value.length > 0) {
     form.model = modelOptions.value[0].value
@@ -1338,9 +1346,17 @@ watch(showReferenceDialog, (visible) => {
   }
 })
 
+watch(
+  () => route.query.mode,
+  () => {
+    applyGenerationModeFromRoute()
+  }
+)
+
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
+  applyGenerationModeFromRoute()
   await pricingStore.loadPricing()
   ensureDefaultSelections()
   await loadRightPanel()
