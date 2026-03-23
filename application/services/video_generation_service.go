@@ -57,9 +57,23 @@ func NewVideoGenerationService(db *gorm.DB, cfg *config.Config, transferService 
 	return service
 }
 
+func parseOptionalVideoDramaID(dramaID string) (*uint, error) {
+	if strings.TrimSpace(dramaID) == "" {
+		return nil, nil
+	}
+
+	parsed64, err := strconv.ParseUint(strings.TrimSpace(dramaID), 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("invalid drama_id: %w", err)
+	}
+
+	parsed := uint(parsed64)
+	return &parsed, nil
+}
+
 type GenerateVideoRequest struct {
 	StoryboardID *uint  `json:"storyboard_id"`
-	DramaID      string `json:"drama_id" binding:"required"`
+	DramaID      string `json:"drama_id"`
 	ImageGenID   *uint  `json:"image_gen_id"`
 
 	// 参考图模式：single, first_last, multiple, none
@@ -83,6 +97,7 @@ type GenerateVideoRequest struct {
 	Model        string  `json:"model"`
 	Duration     *int    `json:"duration"`
 	FPS          *int    `json:"fps"`
+	Resolution   *string `json:"resolution"`
 	AspectRatio  *string `json:"aspect_ratio"`
 	Style        *string `json:"style"`
 	MotionLevel  *int    `json:"motion_level"`
@@ -108,18 +123,25 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 		}
 	}
 
+	dramaIDParsed, err := parseOptionalVideoDramaID(request.DramaID)
+	if err != nil {
+		return nil, err
+	}
+
 	provider := request.Provider
 	if provider == "" {
 		provider = "doubao"
 	}
 
-	dramaID, _ := strconv.ParseUint(request.DramaID, 10, 32)
-
 	cfg, actualModel, err := s.aiService.GetBillingConfig("video", request.Model, userID)
 	if err != nil {
 		return nil, err
 	}
-	billingRefID, err := s.billingService.ReserveAI(userID, "video", actualModel, cfg.CreditCost, "video_generation:"+request.DramaID)
+	billingDetail := "video_generation:toolbox"
+	if request.DramaID != "" {
+		billingDetail = "video_generation:" + request.DramaID
+	}
+	billingRefID, err := s.billingService.ReserveAI(userID, "video", actualModel, cfg.CreditCost, billingDetail)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +149,14 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 	videoGen := &models.VideoGeneration{
 		UserID:       userID,
 		StoryboardID: request.StoryboardID,
-		DramaID:      uint(dramaID),
+		DramaID:      dramaIDParsed,
 		ImageGenID:   request.ImageGenID,
 		Provider:     provider,
 		Prompt:       request.Prompt,
 		Model:        actualModel,
 		Duration:     request.Duration,
 		FPS:          request.FPS,
+		Resolution:   request.Resolution,
 		AspectRatio:  request.AspectRatio,
 		Style:        request.Style,
 		MotionLevel:  request.MotionLevel,
@@ -263,9 +286,11 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 	}
 
 	// 获取drama的style信息
-	var drama models.Drama
-	if err := s.db.First(&drama, videoGen.DramaID).Error; err != nil {
-		s.log.Warnw("Failed to load drama for style", "error", err, "drama_id", videoGen.DramaID)
+	if videoGen.DramaID != nil {
+		var drama models.Drama
+		if err := s.db.First(&drama, *videoGen.DramaID).Error; err != nil {
+			s.log.Warnw("Failed to load drama for style", "error", err, "drama_id", *videoGen.DramaID)
+		}
 	}
 
 	s.db.Model(&videoGen).Update("status", models.VideoStatusProcessing)
@@ -288,6 +313,9 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 	}
 	if videoGen.FPS != nil {
 		opts = append(opts, video.WithFPS(*videoGen.FPS))
+	}
+	if videoGen.Resolution != nil {
+		opts = append(opts, video.WithResolution(*videoGen.Resolution))
 	}
 	if videoGen.AspectRatio != nil {
 		opts = append(opts, video.WithAspectRatio(*videoGen.AspectRatio))

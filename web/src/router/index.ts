@@ -150,6 +150,12 @@ const routes: RouteRecordRaw[] = [
     name: 'ToolTextToImage',
     component: () => import('../views/tools/ToolTextToImage.vue'),
     meta: { requiresAuth: true }
+  },
+  {
+    path: '/tools/text-to-video',
+    name: 'ToolTextToVideo',
+    component: () => import('../views/tools/ToolTextToVideo.vue'),
+    meta: { requiresAuth: true }
   }
 ]
 

@@ -121,6 +121,42 @@ func (h *StoryboardHandler) OptimizeVideoPrompt(c *gin.Context) {
 	})
 }
 
+func (h *StoryboardHandler) OptimizeVideoPromptText(c *gin.Context) {
+	userID, err := tenant.GetUserID(c)
+	if err != nil {
+		response.Unauthorized(c, "用户未登录")
+		return
+	}
+
+	var req struct {
+		Prompt string `json:"prompt" binding:"required"`
+		Model  string `json:"model"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+
+	optimized, err := h.storyboardService.OptimizeFreeformVideoPrompt(userID, req.Prompt, req.Model)
+	if err != nil {
+		if errors.Is(err, services.ErrInsufficientCredits) {
+			response.Forbidden(c, "积分不足")
+			return
+		}
+		if err.Error() == "empty prompt" {
+			response.BadRequest(c, "提示词为空，无法优化")
+			return
+		}
+		h.log.Errorw("Failed to optimize freeform video prompt", "error", err, "user_id", userID)
+		response.InternalError(c, "优化提示词失败")
+		return
+	}
+
+	response.Success(c, gin.H{
+		"prompt": optimized,
+	})
+}
+
 // CreateStoryboard 创建分镜
 func (h *StoryboardHandler) CreateStoryboard(c *gin.Context) {
 	var req services.CreateStoryboardRequest

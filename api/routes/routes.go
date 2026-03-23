@@ -115,6 +115,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 			generation.POST("/characters", deps.scriptGenHandler.GenerateCharacters)
 			generation.POST("/script/polish", deps.scriptGenHandler.PolishScriptText)
 			generation.POST("/script/polish/stream", deps.scriptGenHandler.PolishScriptTextStream)
+			generation.POST("/video/prompt/optimize", deps.storyboardHandler.OptimizeVideoPromptText)
 		}
 
 		// 角色库路由

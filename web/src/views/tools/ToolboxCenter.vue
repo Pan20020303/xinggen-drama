@@ -15,7 +15,23 @@
           <template #header>
             <div class="card-title">文生图</div>
           </template>
-          <p>支持文生图与参考生图，生成后可直接归档到素材库做统一资产管理。</p>
+          <p>输入提示词直接生成图片，结果可归档到素材库做统一资产管理。</p>
+          <el-button type="primary">进入工具</el-button>
+        </el-card>
+
+        <el-card class="tool-card" shadow="hover" @click="goReferenceToImage">
+          <template #header>
+            <div class="card-title">参考生图</div>
+          </template>
+          <p>上传参考图或从素材库选择参考图，进入工具后直接落在参考生图模式。</p>
+          <el-button type="primary">进入工具</el-button>
+        </el-card>
+
+        <el-card class="tool-card" shadow="hover" @click="goTextToVideo">
+          <template #header>
+            <div class="card-title">文生视频</div>
+          </template>
+          <p>输入视频提示词直接发起视频生成任务，可快速使用预设模板和骰子随机灵感。</p>
           <el-button type="primary">进入工具</el-button>
         </el-card>
 
@@ -46,7 +62,15 @@ import { AppHeader } from '@/components/common'
 const router = useRouter()
 
 const goTextToImage = () => {
-  router.push('/tools/text-to-image')
+  router.push({ path: '/tools/text-to-image', query: { mode: 'text' } })
+}
+
+const goReferenceToImage = () => {
+  router.push({ path: '/tools/text-to-image', query: { mode: 'reference' } })
+}
+
+const goTextToVideo = () => {
+  router.push('/tools/text-to-video')
 }
 </script>
 

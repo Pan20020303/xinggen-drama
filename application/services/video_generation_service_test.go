@@ -59,3 +59,23 @@ func TestDispatchVideoPollStatus_PublishesDelayedMQJob(t *testing.T) {
 		t.Fatalf("unexpected payload: %#v", actual)
 	}
 }
+
+func TestParseOptionalVideoDramaID_EmptyStringReturnsNil(t *testing.T) {
+	value, err := parseOptionalVideoDramaID("")
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if value != nil {
+		t.Fatalf("expected nil value, got %v", *value)
+	}
+}
+
+func TestParseOptionalVideoDramaID_ValidValueReturnsPointer(t *testing.T) {
+	value, err := parseOptionalVideoDramaID("42")
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if value == nil || *value != 42 {
+		t.Fatalf("expected pointer to 42, got %#v", value)
+	}
+}

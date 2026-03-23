@@ -19,60 +19,24 @@ func (s *StoryboardService) OptimizeVideoPrompt(userID uint, storyboardID string
 		return "", err
 	}
 
-	basePrompt := strings.TrimSpace(rawPrompt)
-	if basePrompt == "" && storyboard.VideoPrompt != nil {
-		basePrompt = strings.TrimSpace(*storyboard.VideoPrompt)
-	}
-	if basePrompt == "" {
-		basePrompt = s.generateVideoPrompt(buildStoryboardSnapshot(storyboard))
-	}
-	if basePrompt == "" {
-		return "", errors.New("empty prompt")
-	}
-
-	client, actualModel, billingRefID, err := reserveTextClient(
-		s.aiService,
-		s.billing,
+	optimized, actualModel, err := s.optimizeVideoPromptText(
 		userID,
+		func() string {
+			basePrompt := strings.TrimSpace(rawPrompt)
+			if basePrompt == "" && storyboard.VideoPrompt != nil {
+				basePrompt = strings.TrimSpace(*storyboard.VideoPrompt)
+			}
+			if basePrompt == "" {
+				basePrompt = s.generateVideoPrompt(buildStoryboardSnapshot(storyboard))
+			}
+			return basePrompt
+		}(),
 		model,
+		&storyboard,
 		"video_prompt_optimize:"+storyboardID,
 	)
 	if err != nil {
 		return "", err
-	}
-
-	success := false
-	defer func() {
-		if !success && billingRefID != "" {
-			_ = s.billing.RefundAI(billingRefID)
-		}
-	}()
-
-	systemPrompt := s.videoPromptOptimizeSystemPrompt()
-	userPrompt := s.videoPromptOptimizeUserPrompt(&storyboard, basePrompt)
-
-	optimized, err := client.GenerateText(
-		userPrompt,
-		systemPrompt,
-		ai.WithTemperature(0.4),
-		ai.WithMaxTokens(800),
-	)
-	if err != nil {
-		return "", err
-	}
-	recordTextUsage(s.billing, billingRefID, client)
-
-	optimized = normalizeOptimizedPrompt(optimized)
-	if optimized == "" {
-		return "", errors.New("optimized prompt is empty")
-	}
-
-	// 与视频接口约束一致，避免后续提交被拦截（min=5,max=2000）
-	if len([]rune(optimized)) > 2000 {
-		optimized = string([]rune(optimized)[:2000])
-	}
-	if len([]rune(strings.TrimSpace(optimized))) < 5 {
-		return "", errors.New("optimized prompt too short")
 	}
 
 	if err := s.db.Model(&storyboard).Update("video_prompt", optimized).Error; err != nil {
@@ -84,8 +48,78 @@ func (s *StoryboardService) OptimizeVideoPrompt(userID uint, storyboardID string
 		"user_id", userID,
 		"model", actualModel,
 		"length", len([]rune(optimized)))
-	success = true
 	return optimized, nil
+}
+
+func (s *StoryboardService) OptimizeFreeformVideoPrompt(userID uint, rawPrompt string, model string) (string, error) {
+	optimized, _, err := s.optimizeVideoPromptText(
+		userID,
+		rawPrompt,
+		model,
+		nil,
+		"video_prompt_optimize:toolbox",
+	)
+	return optimized, err
+}
+
+func (s *StoryboardService) optimizeVideoPromptText(
+	userID uint,
+	basePrompt string,
+	model string,
+	storyboard *models.Storyboard,
+	billingScope string,
+) (string, string, error) {
+	basePrompt = strings.TrimSpace(basePrompt)
+	if basePrompt == "" {
+		return "", "", errors.New("empty prompt")
+	}
+
+	client, actualModel, billingRefID, err := reserveTextClient(
+		s.aiService,
+		s.billing,
+		userID,
+		model,
+		billingScope,
+	)
+	if err != nil {
+		return "", "", err
+	}
+
+	success := false
+	defer func() {
+		if !success && billingRefID != "" {
+			_ = s.billing.RefundAI(billingRefID)
+		}
+	}()
+
+	systemPrompt := s.videoPromptOptimizeSystemPrompt()
+	userPrompt := s.videoPromptOptimizeUserPrompt(storyboard, basePrompt)
+
+	optimized, err := client.GenerateText(
+		userPrompt,
+		systemPrompt,
+		ai.WithTemperature(0.4),
+		ai.WithMaxTokens(800),
+	)
+	if err != nil {
+		return "", "", err
+	}
+	recordTextUsage(s.billing, billingRefID, client)
+
+	optimized = normalizeOptimizedPrompt(optimized)
+	if optimized == "" {
+		return "", "", errors.New("optimized prompt is empty")
+	}
+
+	if len([]rune(optimized)) > 2000 {
+		optimized = string([]rune(optimized)[:2000])
+	}
+	if len([]rune(strings.TrimSpace(optimized))) < 5 {
+		return "", "", errors.New("optimized prompt too short")
+	}
+
+	success = true
+	return optimized, actualModel, nil
 }
 
 func buildStoryboardSnapshot(storyboard models.Storyboard) Storyboard {
@@ -152,6 +186,11 @@ func (s *StoryboardService) videoPromptOptimizeSystemPrompt() string {
 func (s *StoryboardService) videoPromptOptimizeUserPrompt(storyboard *models.Storyboard, basePrompt string) string {
 	var context []string
 	context = append(context, fmt.Sprintf("当前提示词：%s", basePrompt))
+
+	if storyboard == nil {
+		context = append(context, "要求：1) 输出仅一段可直接投喂视频模型的提示词；2) 禁止解释说明；3) 长度控制在80-400字（英文约40-220词）；4) 保持主体、动作、镜头和节奏明确；5) 如果存在参考图语义，请强化主体一致性和镜头连续性。")
+		return strings.Join(context, "\n")
+	}
 
 	if storyboard.Title != nil && strings.TrimSpace(*storyboard.Title) != "" {
 		context = append(context, fmt.Sprintf("镜头标题：%s", strings.TrimSpace(*storyboard.Title)))

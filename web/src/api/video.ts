@@ -11,6 +11,10 @@ export const videoAPI = {
     return request.post<VideoGeneration>('/videos', data)
   },
 
+  optimizePrompt(data: { prompt: string; model?: string }) {
+    return request.post<{ prompt: string }>('/generation/video/prompt/optimize', data)
+  },
+
   generateFromImage(imageGenId: EntityId) {
     return request.post<VideoGeneration>(`/videos/image/${imageGenId}`)
   },

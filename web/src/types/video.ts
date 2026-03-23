@@ -4,7 +4,7 @@ export interface VideoGeneration {
   id: EntityId
   storyboard_id?: EntityId
   scene_id?: EntityId  // 已废弃，保留用于兼容
-  drama_id: EntityId
+  drama_id?: EntityId
   image_gen_id?: EntityId
   provider: string
   prompt: string
@@ -38,14 +38,16 @@ export type VideoProvider = 'runway' | 'pika' | 'doubao' | 'openai'
 export interface GenerateVideoRequest {
   storyboard_id?: EntityId
   scene_id?: EntityId  // 已废弃，保留用于兼容
-  drama_id: EntityId
+  drama_id?: EntityId
   image_gen_id?: EntityId
   image_url?: string
+  image_local_path?: string
   prompt: string
   provider?: string
   model?: string
   duration?: number
   fps?: number
+  resolution?: string
   aspect_ratio?: string
   style?: string
   motion_level?: number

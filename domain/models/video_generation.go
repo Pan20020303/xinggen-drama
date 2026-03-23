@@ -17,8 +17,8 @@ type VideoGeneration struct {
 	StoryboardID *uint       `gorm:"index" json:"storyboard_id,omitempty"`
 	Storyboard   *Storyboard `gorm:"foreignKey:StoryboardID" json:"storyboard,omitempty"`
 
-	DramaID uint  `gorm:"not null;index" json:"drama_id"`
-	Drama   Drama `gorm:"foreignKey:DramaID" json:"drama,omitempty"`
+	DramaID *uint  `gorm:"index" json:"drama_id,omitempty"`
+	Drama   *Drama `gorm:"foreignKey:DramaID" json:"drama,omitempty"`
 
 	Provider string `gorm:"type:varchar(50);not null;index" json:"provider"`
 	Prompt   string `gorm:"type:text;not null" json:"prompt"`
