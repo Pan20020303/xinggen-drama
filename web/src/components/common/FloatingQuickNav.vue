@@ -143,6 +143,10 @@ const items = computed<QuickNavItem[]>(() => {
 })
 
 const handleClick = (item: QuickNavItem) => {
+  if (typeof item.target === 'string') {
+    window.location.href = item.target
+    return
+  }
   router.push(item.target)
 }
 </script>

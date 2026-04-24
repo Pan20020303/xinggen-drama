@@ -2487,16 +2487,134 @@ const extractProviderFromModel = (modelName: string): string => {
 };
 
 // 加载视频AI配置
+const inferVideoModelCapability = (
+  modelName: string,
+  provider?: string,
+): Omit<VideoModelCapability, "id" | "name"> => {
+  const normalizedModel = (modelName || "").trim().toLowerCase();
+  const normalizedProvider = (provider || "").trim().toLowerCase();
+
+  if (defaultModelCapabilities[modelName]) {
+    return defaultModelCapabilities[modelName];
+  }
+
+  if (normalizedModel.includes("lite-t2v")) {
+    return {
+      supportSingleImage: false,
+      supportMultipleImages: false,
+      supportFirstLastFrame: false,
+      supportTextOnly: true,
+      maxImages: 0,
+    };
+  }
+
+  if (normalizedModel.includes("lite-i2v")) {
+    return {
+      supportSingleImage: true,
+      supportMultipleImages: true,
+      supportFirstLastFrame: true,
+      supportTextOnly: false,
+      maxImages: 6,
+    };
+  }
+
+  if (
+    normalizedProvider === "doubao" ||
+    normalizedProvider === "volces" ||
+    normalizedProvider === "volcengine" ||
+    normalizedModel.startsWith("doubao-") ||
+    normalizedModel.startsWith("seedance")
+  ) {
+    return {
+      supportSingleImage: true,
+      supportMultipleImages: true,
+      supportFirstLastFrame: true,
+      supportTextOnly: true,
+      maxImages: 4,
+    };
+  }
+
+  if (normalizedProvider === "runway" || normalizedModel.startsWith("runway")) {
+    return {
+      supportSingleImage: true,
+      supportMultipleImages: false,
+      supportFirstLastFrame: true,
+      supportTextOnly: true,
+      maxImages: 2,
+    };
+  }
+
+  if (normalizedProvider === "pika" || normalizedModel.startsWith("pika")) {
+    return {
+      supportSingleImage: true,
+      supportMultipleImages: true,
+      supportFirstLastFrame: false,
+      supportTextOnly: true,
+      maxImages: 6,
+    };
+  }
+
+  if (
+    normalizedProvider === "minimax" ||
+    normalizedModel.startsWith("minimax") ||
+    normalizedModel.startsWith("hailuo")
+  ) {
+    return {
+      supportSingleImage: true,
+      supportMultipleImages: false,
+      supportFirstLastFrame: false,
+      supportTextOnly: true,
+      maxImages: 1,
+    };
+  }
+
+  if (normalizedProvider === "openai" || normalizedModel.startsWith("sora")) {
+    return {
+      supportSingleImage: true,
+      supportMultipleImages: false,
+      supportFirstLastFrame: true,
+      supportTextOnly: true,
+      maxImages: 2,
+    };
+  }
+
+  return {
+    supportSingleImage: true,
+    supportMultipleImages: false,
+    supportFirstLastFrame: false,
+    supportTextOnly: true,
+    maxImages: 1,
+  };
+};
+
 const loadVideoModels = async () => {
   // 用户端不再读取/管理 AI 配置（已迁移到管理端）。
   // 这里提供一组“可选模型 + 能力”作为 UI 辅助；实际可用性以管理端平台配置为准。
-  videoModelCapabilities.value = Object.entries(defaultModelCapabilities).map(
-    ([modelName, capability]) => ({
+  const platformVideoConfigs =
+    pricingStore.pricing?.platform_configs?.filter(
+      (cfg) => cfg.service_type === "video" && cfg.is_active,
+    ) || [];
+
+  const dynamicCapabilities = platformVideoConfigs.flatMap((cfg) =>
+    (Array.isArray(cfg.model) ? cfg.model : []).map((modelName) => ({
       id: modelName,
       name: modelName,
-      ...capability,
-    }),
+      ...inferVideoModelCapability(modelName, cfg.provider),
+    })),
   );
+
+  const dedupedCapabilities = Array.from(
+    new Map(dynamicCapabilities.map((item) => [item.id, item])).values(),
+  );
+
+  videoModelCapabilities.value =
+    dedupedCapabilities.length > 0
+      ? dedupedCapabilities
+      : Object.entries(defaultModelCapabilities).map(([modelName, capability]) => ({
+          id: modelName,
+          name: modelName,
+          ...capability,
+        }));
 
   if (!selectedVideoModel.value && videoModelCapabilities.value.length > 0) {
     const preferred =
@@ -4215,7 +4333,7 @@ const formatDateTime = (dateStr: string) => {
 };
 
 onMounted(async () => {
-  await pricingStore.loadPricing();
+  await pricingStore.loadPricing(true);
   await loadData();
   await loadVideoModels();
   await loadVideoMerges();
