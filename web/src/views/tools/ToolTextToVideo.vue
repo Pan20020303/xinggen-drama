@@ -366,6 +366,13 @@
                     >
                       加入素材库
                     </el-button>
+                    <el-button
+                      v-else-if="importedVideoIds.has(String(video.id)) && resolveVideoStatus(video) === '已完成'"
+                      size="small"
+                      disabled
+                    >
+                      已入库
+                    </el-button>
                   </div>
                 </div>
               </article>
@@ -599,7 +606,14 @@ const displayVideoItems = computed<(Asset | VideoGeneration)[]>(() => {
   if (onlyFavorites.value) {
     return materialItems.value.filter((item) => item.type === 'video')
   }
-  return [...completedToolboxVideos.value, ...materialItems.value.filter((item) => item.type === 'video')]
+
+  const generatedVideoIds = new Set(completedToolboxVideos.value.map((item) => String(item.id)))
+  const standaloneMaterialVideos = materialItems.value.filter((item) => {
+    if (item.type !== 'video') return false
+    return !item.video_gen_id || !generatedVideoIds.has(String(item.video_gen_id))
+  })
+
+  return [...completedToolboxVideos.value, ...standaloneMaterialVideos]
 })
 
 const showEmptyState = computed(() => {
