@@ -59,11 +59,20 @@
                     :class="{ 'is-active': activeReferenceSlot === index, 'has-image': !!slot }"
                     @click="handleReferenceSlotClick(index)"
                   >
-                    <img v-if="slot" :src="slot.previewUrl" class="reference-slot-image" />
+                    <video
+                      v-if="slot?.mediaType === 'video'"
+                      :src="slot.previewUrl"
+                      class="reference-slot-image"
+                      muted
+                      preload="metadata"
+                    />
+                    <img v-else-if="slot" :src="slot.previewUrl" class="reference-slot-image" />
                     <div v-else class="reference-slot-placeholder">
                       <el-icon><Plus /></el-icon>
                     </div>
-                    <span v-if="slot" class="reference-slot-tag" :title="slot.name">参考图 {{ index + 1 }}</span>
+                    <span v-if="slot" class="reference-slot-tag" :title="slot.name">
+                      {{ slot.mediaType === 'video' ? '参考视频' : '参考图' }} {{ index + 1 }}
+                    </span>
                     <button
                       v-if="slot"
                       type="button"
@@ -75,7 +84,9 @@
                   </button>
                 </div>
                 <div class="compact-reference-actions">
-                  <el-button :loading="uploadingReference" @click="openReferencePicker">上传图片</el-button>
+                  <el-button :loading="uploadingReference" @click="openReferencePicker">
+                    {{ isCurrentModelReferenceToVideo ? '上传图片/视频' : '上传图片' }}
+                  </el-button>
                   <el-button @click="showReferenceDialog = true">从素材库选择</el-button>
                   <el-button v-if="filledReferenceCount > 0" text type="danger" @click="clearAllReferences">
                     清空参考图
@@ -84,7 +95,7 @@
                 <input
                   ref="referenceInputRef"
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  :accept="referenceUploadAccept"
                   class="hidden-file-input"
                   @change="handleReferenceFileChange"
                 />
@@ -138,9 +149,15 @@
                     class="reference-mention-option"
                     @mousedown.prevent="insertReferenceMention(option)"
                   >
-                    <img :src="option.reference.previewUrl" :alt="option.reference.name" />
+                    <video
+                      v-if="option.reference.mediaType === 'video'"
+                      :src="option.reference.previewUrl"
+                      muted
+                      preload="metadata"
+                    />
+                    <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
                     <span class="mention-token">{{ option.token }}</span>
-                    <span class="mention-name">对应参考图 {{ option.index + 1 }}</span>
+                    <span class="mention-name">对应{{ option.reference.mediaType === 'video' ? '参考视频' : '参考图' }} {{ option.index + 1 }}</span>
                   </button>
                 </div>
                 <div
@@ -155,7 +172,13 @@
                     class="reference-mention-chip"
                     @click="insertReferenceMention(option)"
                   >
-                    <img :src="option.reference.previewUrl" :alt="option.reference.name" />
+                    <video
+                      v-if="option.reference.mediaType === 'video'"
+                      :src="option.reference.previewUrl"
+                      muted
+                      preload="metadata"
+                    />
+                    <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
                     <span>{{ option.token }}</span>
                     <small>{{ option.reference.name }}</small>
                   </button>
@@ -373,14 +396,21 @@
                       <el-icon><Star /></el-icon>
                     </el-button>
                     <el-button
-                      v-else-if="!importedVideoIds.has(String(video.id)) && resolveVideoStatus(video) === '已完成'"
+                      v-if="isCurrentModelReferenceToVideo && hasVideo(video)"
+                      size="small"
+                      @click="useVideoAsReference(video)"
+                    >
+                      用作参考视频
+                    </el-button>
+                    <el-button
+                      v-if="!importedVideoIds.has(String(video.id)) && resolveVideoStatus(video) === '已完成'"
                       size="small"
                       @click="importGeneratedVideo(video as VideoGeneration)"
                     >
                       加入素材库
                     </el-button>
                     <el-button
-                      v-else-if="importedVideoIds.has(String(video.id)) && resolveVideoStatus(video) === '已完成'"
+                      v-if="importedVideoIds.has(String(video.id)) && resolveVideoStatus(video) === '已完成'"
                       size="small"
                       disabled
                     >
@@ -407,7 +437,7 @@
       </div>
     </div>
 
-    <el-dialog v-model="showReferenceDialog" title="从素材库选择图片素材" width="720px">
+    <el-dialog v-model="showReferenceDialog" :title="isCurrentModelReferenceToVideo ? '从素材库选择参考素材' : '从素材库选择图片素材'" width="720px">
       <div class="reference-library-grid" v-loading="referenceLibraryLoading">
         <button
           v-for="asset in materialImageAssets"
@@ -416,7 +446,8 @@
           class="reference-library-item"
           @click="selectReferenceAsset(asset)"
         >
-          <img :src="getImageUrl(asset)" @error="markAssetImageBroken(asset)" />
+          <video v-if="asset.type === 'video'" :src="getVideoUrl(asset)" muted preload="metadata" />
+          <img v-else :src="getImageUrl(asset)" @error="markAssetImageBroken(asset)" />
           <span>{{ asset.name }}</span>
         </button>
       </div>
@@ -588,13 +619,17 @@ const availableVideoModels = computed<VideoToolModelConfig[]>(() =>
 const currentModelConfig = computed<VideoToolModelConfig>(() =>
   getVideoToolModelConfig(form.model, availableVideoModels.value)
 )
+const isCurrentModelReferenceToVideo = computed(() => form.model.toLowerCase().includes('r2v'))
+const referenceUploadAccept = computed(() =>
+  isCurrentModelReferenceToVideo.value ? 'image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm' : 'image/png,image/jpeg,image/webp'
+)
 const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspectRatioOptions)
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
 const showPromptTemplates = computed(() => generationMode.value === 'text')
 const buildReferenceMentionName = (reference: ReferenceSource, index: number) => {
   const name = reference.name.trim().replace(/^@+/, '')
-  return name || `参考图${index + 1}`
+  return name || `${reference.mediaType === 'video' ? '参考视频' : '参考图'}${index + 1}`
 }
 const referenceMentionOptions = computed(() => {
   const nameCounts = new Map<string, number>()
@@ -611,7 +646,7 @@ const referenceMentionOptions = computed(() => {
       return {
         index,
         reference,
-        label: `参考图${index + 1}`,
+        label: `${reference.mediaType === 'video' ? '参考视频' : '参考图'}${index + 1}`,
         token: `@${canonicalName}`,
         canonicalName
       }
@@ -631,7 +666,8 @@ const filteredReferenceMentionOptions = computed(() => {
 })
 const referenceSupportText = computed(() => {
   const max = currentModelConfig.value.maxReferenceImages
-  if (max <= 0) return '当前模型不支持参考图'
+  if (max <= 0) return '当前模型不支持参考素材'
+  if (isCurrentModelReferenceToVideo.value) return `当前模型支持 1-${max} 个参考图/视频`
   if (max === 1) return '当前模型支持 1 张参考图'
   return `当前模型支持 1-${max} 张参考图`
 })
@@ -885,6 +921,8 @@ const buildReferenceMapForGeneration = () => {
     alias: option.token,
     canonical_name: option.canonicalName,
     image_key: `image_${option.index + 1}`,
+    media_key: `${option.reference.mediaType === 'video' ? 'video' : 'image'}_${option.index + 1}`,
+    media_type: option.reference.mediaType || 'image',
     slot_index: option.index,
     name: option.reference.name,
     url: option.reference.url,
@@ -901,16 +939,19 @@ const buildPromptForGeneration = () => {
   if (referenceOptions.length === 0) return prompt
 
   const referenceGuide = referenceOptions
-    .map((option) => `image_${option.index + 1} = ${option.token}（原名：${option.reference.name}，对应第 ${option.index + 1} 张参考图）`)
+    .map((option) => {
+      const mediaLabel = option.reference.mediaType === 'video' ? `视频 ${option.index + 1}` : `图 ${option.index + 1}`
+      return `${mediaLabel} = ${option.token}（原名：${option.reference.name}，对应第 ${option.index + 1} 个参考素材）`
+    })
     .join('；')
   const mentionedGuide = getMentionedReferenceOptions(prompt)
-    .map((option) => `${option.token} 请严格使用 image_${option.index + 1}`)
+    .map((option) => `${option.token} 请严格使用${option.reference.mediaType === 'video' ? `视频 ${option.index + 1}` : `图 ${option.index + 1}`}`)
     .join('；')
   const instruction = mentionedGuide
     ? `用户在提示词中点名引用：${mentionedGuide}。`
-    : '用户未在提示词中点名引用某张图，请按参考图顺序理解 image_1、image_2 等输入图。'
+    : '用户未在提示词中点名引用某个素材，请按参考素材顺序理解“图 1 / 视频 1”等输入媒体。'
 
-  return `参考图绑定关系：${referenceGuide}\n${instruction}\n${prompt}`
+  return `参考素材绑定关系：${referenceGuide}\n${instruction}\n${prompt}`
 }
 const formatTime = (value?: string) =>
   value
@@ -1016,10 +1057,18 @@ const loadMaterialAssets = async () => {
 const loadReferenceAssets = async () => {
   referenceLibraryLoading.value = true
   try {
-    const { items } = await assetAPI.listAssets({ type: 'image', page: 1, page_size: 60 })
-    materialImageAssets.value = items.filter(isValidImageAsset)
+    const { items: imageItems } = await assetAPI.listAssets({ type: 'image', page: 1, page_size: 60 })
+    if (!isCurrentModelReferenceToVideo.value) {
+      materialImageAssets.value = imageItems.filter(isValidImageAsset)
+      return
+    }
+    const { items: videoItems } = await assetAPI.listAssets({ type: 'video', page: 1, page_size: 60 })
+    materialImageAssets.value = [
+      ...imageItems.filter(isValidImageAsset),
+      ...videoItems.filter((item) => item.type === 'video' && hasVideo(item))
+    ]
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '参考图上传失败')
+    ElMessage.error(error instanceof Error ? error.message : '参考素材加载失败')
   } finally {
     referenceLibraryLoading.value = false
   }
@@ -1087,9 +1136,10 @@ const buildReferenceSource = (
   url?: string,
   localPath?: string,
   sourceType?: ReferenceSource['sourceType'],
-  sourceId?: string
+  sourceId?: string,
+  mediaType: ReferenceSource['mediaType'] = 'image'
 ): ReferenceSource | null => {
-  const previewUrl = fixImageUrl(localPath || url || '')
+  const previewUrl = mediaType === 'video' ? fixImageUrl(url || localPath || '') : fixImageUrl(localPath || url || '')
   if (!previewUrl) {
     return null
   }
@@ -1098,6 +1148,7 @@ const buildReferenceSource = (
     url: previewUrl,
     localPath,
     previewUrl,
+    mediaType,
     sourceType,
     sourceId
   }
@@ -1105,18 +1156,30 @@ const buildReferenceSource = (
 
 const useAssetAsReference = (asset: Asset) => {
   changeGenerationMode('image')
-  const reference = buildReferenceSource(asset.name, getImageUrl(asset), asset.local_path, 'asset', String(asset.id))
+  const mediaType = asset.type === 'video' ? 'video' : 'image'
+  if (mediaType === 'video' && !isCurrentModelReferenceToVideo.value) {
+    ElMessage.warning('当前模型不支持参考视频')
+    return
+  }
+  const reference = buildReferenceSource(
+    asset.name,
+    mediaType === 'video' ? getVideoUrl(asset) : getImageUrl(asset),
+    mediaType === 'video' ? undefined : asset.local_path,
+    'asset',
+    String(asset.id),
+    mediaType
+  )
   if (!reference) {
-    ElMessage.warning('该素材图片不可用')
+    ElMessage.warning(mediaType === 'video' ? '该素材视频不可用' : '该素材图片不可用')
     return
   }
   assignReferenceToSlot(reference, activeReferenceSlot.value || findNextEmptyReferenceSlot())
-  ElMessage.success('已设置为参考图')
+  ElMessage.success(mediaType === 'video' ? '已设置为参考视频' : '已设置为参考图')
 }
 
 const useGeneratedImageAsReference = (image: ImageGeneration) => {
   changeGenerationMode('image')
-  const reference = buildReferenceSource(`工具图片 ${image.id}`, getImageUrl(image), image.local_path, 'generated', String(image.id))
+  const reference = buildReferenceSource(`工具图片 ${image.id}`, getImageUrl(image), image.local_path, 'generated', String(image.id), 'image')
   if (!reference) {
     ElMessage.warning('该工具图片不可用')
     return
@@ -1126,6 +1189,21 @@ const useGeneratedImageAsReference = (image: ImageGeneration) => {
 }
 
 const reuseImageAsReference = (image: ImageGeneration) => useGeneratedImageAsReference(image)
+const useVideoAsReference = (video: Asset | VideoGeneration) => {
+  if (!isCurrentModelReferenceToVideo.value) {
+    ElMessage.warning('当前模型不支持参考视频')
+    return
+  }
+  changeGenerationMode('image')
+  const name = 'name' in video ? video.name : `工具视频 ${video.id}`
+  const reference = buildReferenceSource(name, getVideoUrl(video), undefined, 'type' in video ? 'asset' : 'generated', String(video.id), 'video')
+  if (!reference) {
+    ElMessage.warning('该视频不可用')
+    return
+  }
+  assignReferenceToSlot(reference, activeReferenceSlot.value || findNextEmptyReferenceSlot())
+  ElMessage.success('已设置为参考视频')
+}
 const selectReferenceAsset = (asset: Asset) => {
   useAssetAsReference(asset)
   showReferenceDialog.value = false
@@ -1137,14 +1215,26 @@ const handleReferenceFileChange = async (event: Event) => {
   if (!file) return
   uploadingReference.value = true
   try {
-    const result = await uploadAPI.uploadImage(file)
-    const reference = buildReferenceSource(file.name, result.url, result.local_path, 'upload', result.local_path || result.url)
+    const isVideoFile = file.type.startsWith('video/')
+    if (isVideoFile && !isCurrentModelReferenceToVideo.value) {
+      ElMessage.warning('当前模型不支持上传参考视频')
+      return
+    }
+    const result = isVideoFile ? await uploadAPI.uploadVideo(file) : await uploadAPI.uploadImage(file)
+    const reference = buildReferenceSource(
+      file.name,
+      result.url,
+      isVideoFile ? undefined : result.local_path,
+      'upload',
+      result.local_path || result.url,
+      isVideoFile ? 'video' : 'image'
+    )
     if (!reference) {
-      ElMessage.error('参考图上传后无法读取')
+      ElMessage.error('参考素材上传后无法读取')
       return
     }
     assignReferenceToSlot(reference)
-    ElMessage.success('参考图上传成功')
+    ElMessage.success(isVideoFile ? '参考视频上传成功' : '参考图上传成功')
   } finally {
     uploadingReference.value = false
     target.value = ''
@@ -1415,7 +1505,8 @@ onBeforeUnmount(() => {
 .reference-slot-image,
 .media-image,
 .group-image,
-.reference-library-item img {
+.reference-library-item img,
+.reference-library-item video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1532,7 +1623,9 @@ onBeforeUnmount(() => {
 }
 
 .reference-mention-option img,
-.reference-mention-chip img {
+.reference-mention-option video,
+.reference-mention-chip img,
+.reference-mention-chip video {
   width: 32px;
   height: 32px;
   border-radius: 8px;
@@ -1837,7 +1930,8 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.reference-library-item img {
+.reference-library-item img,
+.reference-library-item video {
   aspect-ratio: 1;
   border-radius: 12px;
 }

@@ -37,6 +37,16 @@ const (
 	maxVideoReferenceImageDataURIBytes = 1200 * 1024
 )
 
+func isVideoReferenceURL(url string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(url))
+	return strings.HasPrefix(normalized, "data:video/") ||
+		strings.Contains(normalized, ".mp4") ||
+		strings.Contains(normalized, ".mov") ||
+		strings.Contains(normalized, ".webm") ||
+		strings.Contains(normalized, ".mkv") ||
+		strings.Contains(normalized, ".avi")
+}
+
 func NewVideoGenerationService(db *gorm.DB, cfg *config.Config, transferService *ResourceTransferService, localStorage *storage.LocalStorage, aiService *AIService, dispatcher JobDispatcher, log *logger.Logger, promptI18n *PromptI18n) *VideoGenerationService {
 	service := &VideoGenerationService{
 		db:              db,
@@ -380,6 +390,10 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 				if err := json.Unmarshal([]byte(*videoGen.ReferenceImageURLs), &imageURLs); err == nil {
 					var base64Images []string
 					for _, imgURL := range imageURLs {
+						if isVideoReferenceURL(imgURL) {
+							base64Images = append(base64Images, imgURL)
+							continue
+						}
 						base64Img, err := s.convertImageToBase64(imgURL)
 						if err != nil {
 							s.log.Warnw("Failed to convert reference image to base64, using original URL", "error", err, "url", imgURL)

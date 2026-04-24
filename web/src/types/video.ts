@@ -67,6 +67,8 @@ export interface GenerateVideoRequest {
     alias: string
     canonical_name: string
     image_key: string
+    media_key?: string
+    media_type?: 'image' | 'video'
     slot_index: number
     name: string
     url: string

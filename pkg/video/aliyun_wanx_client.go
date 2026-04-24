@@ -34,10 +34,12 @@ type aliyunWanxRequest struct {
 		Media  []aliyunWanxMedia `json:"media,omitempty"`
 	} `json:"input"`
 	Parameters struct {
-		Resolution string `json:"resolution,omitempty"`
-		Duration   int    `json:"duration,omitempty"`
-		Seed       *int64 `json:"seed,omitempty"`
-		Watermark  *bool  `json:"watermark,omitempty"`
+		Resolution   string `json:"resolution,omitempty"`
+		Duration     int    `json:"duration,omitempty"`
+		Ratio        string `json:"ratio,omitempty"`
+		Seed         *int64 `json:"seed,omitempty"`
+		Watermark    *bool  `json:"watermark,omitempty"`
+		PromptExtend *bool  `json:"prompt_extend,omitempty"`
 	} `json:"parameters,omitempty"`
 }
 
@@ -86,6 +88,23 @@ func (c *AliyunWanxClient) buildTaskStatusPath(taskID string) string {
 	}
 }
 
+func isAliyunWanxR2VModel(model string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "r2v")
+}
+
+func aliyunWanxReferenceMediaType(url string) string {
+	normalized := strings.ToLower(strings.TrimSpace(url))
+	if strings.HasPrefix(normalized, "data:video/") ||
+		strings.Contains(normalized, ".mp4") ||
+		strings.Contains(normalized, ".mov") ||
+		strings.Contains(normalized, ".webm") ||
+		strings.Contains(normalized, ".mkv") ||
+		strings.Contains(normalized, ".avi") {
+		return "reference_video"
+	}
+	return "reference_image"
+}
+
 func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoOption) (*VideoResult, error) {
 	c.lastUsage = usage.TokenUsage{}
 
@@ -126,19 +145,27 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			URL:  options.LastFrameURL,
 		})
 	}
+	isR2V := isAliyunWanxR2VModel(model)
 	for _, refURL := range options.ReferenceImageURLs {
 		refURL = strings.TrimSpace(refURL)
 		if refURL == "" {
 			continue
 		}
+		mediaType := "reference_image"
+		if isR2V {
+			mediaType = aliyunWanxReferenceMediaType(refURL)
+		}
 		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
-			Type: "reference_image",
+			Type: mediaType,
 			URL:  refURL,
 		})
 	}
 
 	if options.Resolution != "" {
 		reqBody.Parameters.Resolution = strings.ToUpper(options.Resolution)
+	}
+	if isR2V && options.AspectRatio != "" {
+		reqBody.Parameters.Ratio = options.AspectRatio
 	}
 	if options.Duration > 0 {
 		reqBody.Parameters.Duration = options.Duration
@@ -148,6 +175,10 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 	}
 	if options.Watermark != nil {
 		reqBody.Parameters.Watermark = options.Watermark
+	}
+	if isR2V {
+		promptExtend := false
+		reqBody.Parameters.PromptExtend = &promptExtend
 	}
 
 	jsonBody, err := json.Marshal(reqBody)

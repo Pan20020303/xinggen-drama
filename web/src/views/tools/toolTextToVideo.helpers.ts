@@ -12,6 +12,7 @@ export interface VideoPromptChip {
 export interface VideoReferenceSource {
   url: string
   localPath?: string
+  mediaType?: 'image' | 'video'
 }
 
 export type VideoGenerationMode = 'text' | 'image'
@@ -189,6 +190,11 @@ export const inferVideoToolModelConfig = (
     const isImageToVideo = normalizedModel.includes('i2v')
     const isReferenceToVideo = normalizedModel.includes('r2v')
     const isTextToVideo = normalizedModel.includes('t2v')
+    const maxReferences = isReferenceToVideo ? 5 : isImageToVideo ? 9 : 0
+    const durationOptions = isReferenceToVideo ? [2, 3, 4, 5, 6, 7, 8, 9, 10] : [5, 10]
+    const aspectRatioOptions = isReferenceToVideo
+      ? ['16:9', '9:16', '1:1', '4:3', '3:4']
+      : ['16:9', '9:16']
     return {
       id: modelId,
       label: modelId,
@@ -197,10 +203,10 @@ export const inferVideoToolModelConfig = (
       supportsImageReference: isImageToVideo || isReferenceToVideo,
       supportsAudioToggle: false,
       supportsWatermarkToggle: true,
-      maxReferenceImages: isImageToVideo || isReferenceToVideo ? 9 : 0,
-      durationOptions: [5, 10],
+      maxReferenceImages: maxReferences,
+      durationOptions,
       resolutionOptions: ['720p', '1080p'],
-      aspectRatioOptions: ['16:9', '9:16'],
+      aspectRatioOptions,
       defaultDuration: 5,
       defaultResolution: '1080p',
       defaultAspectRatio: '16:9',
