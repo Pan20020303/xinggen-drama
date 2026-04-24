@@ -110,13 +110,20 @@
 
     <el-dialog v-model="createDialogVisible" title="创建团队" width="420px">
       <el-form label-position="top" @submit.prevent>
-        <el-form-item label="团队名称">
-          <el-input v-model="createForm.name" placeholder="例如：星星短剧工作室" maxlength="40" show-word-limit />
+        <el-form-item label="团队名称" :error="createNameError">
+          <el-input
+            v-model="createForm.name"
+            placeholder="例如：星星短剧工作室"
+            maxlength="40"
+            show-word-limit
+            @input="createNameError = ''"
+            @keyup.enter="createTeam"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="createDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="createTeam">创建</el-button>
+        <el-button type="primary" :disabled="!canSubmitCreateTeam" :loading="creating" @click="createTeam">创建</el-button>
       </template>
     </el-dialog>
   </div>
@@ -141,11 +148,13 @@ const members = ref<TeamMember[]>([])
 const selectedTeamId = ref<number>()
 const selectedTeam = ref<Team>()
 const latestInviteLink = ref('')
+const createNameError = ref('')
 const pendingInviteCode = computed(() => {
   const code = route.query.code
   return typeof code === 'string' ? code : ''
 })
 const createForm = reactive({ name: '' })
+const canSubmitCreateTeam = computed(() => createForm.name.trim().length > 0 && !creating.value)
 
 const selectedMembership = computed(() => memberships.value.find((item) => item.team_id === selectedTeamId.value))
 const canManageSelectedTeam = computed(() => {
@@ -186,7 +195,7 @@ async function selectTeam(teamId: number) {
 async function createTeam() {
   const name = createForm.name.trim()
   if (!name) {
-    ElMessage.warning('请输入团队名称')
+    createNameError.value = '请输入团队名称'
     return
   }
 
@@ -198,6 +207,8 @@ async function createTeam() {
     createForm.name = ''
     await loadTeams()
     await selectTeam(team.id)
+  } catch (error: any) {
+    ElMessage.error(error?.message || '创建团队失败')
   } finally {
     creating.value = false
   }
