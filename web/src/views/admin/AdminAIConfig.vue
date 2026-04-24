@@ -190,11 +190,11 @@ const submitting = ref(false)
 const testing = ref(false)
 const formRef = ref<FormInstance>()
 
-const providerOptions = ['openai', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
+const providerOptions = ['openai', 'aliyun', 'dashscope', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
 
 const suggestedModels = computed(() => {
   if (activeTab.value === 'image') return ['gpt-image-1', 'doubao-vision', 'gemini-2.0-flash-exp']
-  if (activeTab.value === 'video') return ['doubao-seedance-1-5-pro-251215', 'runway', 'pika', 'MiniMax-Hailuo-02']
+  if (activeTab.value === 'video') return ['wan2.7-i2v', 'doubao-seedance-1-5-pro-251215', 'runway', 'pika', 'MiniMax-Hailuo-02']
   return ['gpt-4o-mini', 'gpt-4o', 'gemini-2.0-flash']
 })
 

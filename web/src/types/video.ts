@@ -19,6 +19,8 @@ export interface VideoGeneration {
   motion_level?: number
   camera_motion?: string
   seed?: number
+  generate_audio?: boolean
+  watermark?: boolean
   video_url?: string
   local_path?: string
   status: VideoStatus

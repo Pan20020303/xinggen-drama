@@ -127,7 +127,7 @@
             <el-form-item label="模型">
               <el-select v-model="form.model" class="full-width">
                 <el-option
-                  v-for="model in VIDEO_TOOL_MODELS"
+                  v-for="model in availableVideoModels"
                   :key="model.id"
                   :label="model.label"
                   :value="model.id"
@@ -191,6 +191,18 @@
                   <el-option label="中" :value="2" />
                   <el-option label="高" :value="3" />
                 </el-select>
+              </el-form-item>
+            </div>
+
+            <div
+              v-if="currentModelConfig.supportsAudioToggle || currentModelConfig.supportsWatermarkToggle"
+              class="form-row two-columns"
+            >
+              <el-form-item v-if="currentModelConfig.supportsAudioToggle" label="同步音频">
+                <el-switch v-model="form.generateAudio" />
+              </el-form-item>
+              <el-form-item v-if="currentModelConfig.supportsWatermarkToggle" label="官方水印">
+                <el-switch v-model="form.watermark" />
               </el-form-item>
             </div>
 
@@ -299,6 +311,9 @@
               <article v-for="video in displayVideoItems" :key="String(video.id)" class="media-card media-card--video">
                 <video v-if="hasVideo(video)" :src="getVideoUrl(video)" class="media-video" controls preload="metadata" />
                 <div v-else class="media-video placeholder">{{ resolveVideoStatus(video) }}</div>
+                <div v-if="isFailedGeneratedVideo(video)" class="media-error-message">
+                  {{ resolveVideoError(video) }}
+                </div>
                 <div class="media-card-footer">
                   <span class="media-meta">{{ formatTime(video.created_at) }}</span>
                   <div class="media-inline-actions">
@@ -357,6 +372,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Close, Delete, MagicStick, Plus, Refresh, Star } from '@element-plus/icons-vue'
 import { AppHeader } from '@/components/common'
 import { useAuthStore } from '@/stores/auth'
+import { usePricingStore } from '@/stores/pricing'
 import { assetAPI } from '@/api/asset'
 import { imageAPI } from '@/api/image'
 import { uploadAPI } from '@/api/upload'
@@ -375,6 +391,7 @@ import {
   getVideoToolModelConfig,
   pickRandomVideoPromptTemplate,
   resolveAllowedVideoMode,
+  resolveVideoToolModels,
   VIDEO_TOOL_MODELS,
   type VideoGenerationMode,
   type VideoReferenceSource,
@@ -390,6 +407,8 @@ type ReferenceSource = VideoReferenceSource & {
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const pricingStore = usePricingStore()
+const initialVideoModel = VIDEO_TOOL_MODELS[0]
 
 const resolveRouteMode = (mode?: string | null): VideoGenerationMode =>
   mode === 'image' || mode === 'reference' ? 'image' : 'text'
@@ -412,12 +431,14 @@ const activeReferenceSlot = ref(0)
 
 const form = reactive({
   prompt: '',
-  model: VIDEO_TOOL_MODELS[0].id,
-  duration: VIDEO_TOOL_MODELS[0].defaultDuration,
-  resolution: VIDEO_TOOL_MODELS[0].defaultResolution,
-  aspectRatio: VIDEO_TOOL_MODELS[0].defaultAspectRatio,
+  model: initialVideoModel.id,
+  duration: initialVideoModel.defaultDuration,
+  resolution: initialVideoModel.defaultResolution,
+  aspectRatio: initialVideoModel.defaultAspectRatio,
   motionLevel: 2,
-  cameraMotion: ''
+  cameraMotion: '',
+  generateAudio: initialVideoModel.defaultGenerateAudio,
+  watermark: initialVideoModel.defaultWatermark
 })
 
 const materialItems = ref<Asset[]>([])
@@ -425,6 +446,7 @@ const materialImageAssets = ref<Asset[]>([])
 const completedToolboxImages = ref<ImageGeneration[]>([])
 const completedToolboxVideos = ref<VideoGeneration[]>([])
 const processingVideos = ref<VideoGeneration[]>([])
+const surfacedFailedVideoIds = ref<Set<string>>(new Set())
 const importedImageIds = ref<Set<string>>(new Set())
 const importedVideoIds = ref<Set<string>>(new Set())
 const brokenAssetImageIds = ref<Set<string>>(new Set())
@@ -439,7 +461,12 @@ const statusTextMap: Record<VideoStatus, string> = {
   failed: '失败'
 }
 
-const currentModelConfig = computed<VideoToolModelConfig>(() => getVideoToolModelConfig(form.model))
+const availableVideoModels = computed<VideoToolModelConfig[]>(() =>
+  resolveVideoToolModels(pricingStore.pricing?.platform_configs)
+)
+const currentModelConfig = computed<VideoToolModelConfig>(() =>
+  getVideoToolModelConfig(form.model, availableVideoModels.value)
+)
 const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspectRatioOptions)
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
@@ -452,6 +479,10 @@ const referenceSupportText = computed(() => {
 })
 
 const estimatedCredits = computed(() => {
+  const configuredCost = pricingStore.getModelCost('video', form.model)
+  if (configuredCost > 0) {
+    return configuredCost
+  }
   const base = form.resolution === '1080p' ? 20 : 12
   const durationFactor = form.duration >= 8 ? 1.5 : form.duration >= 6 ? 1.25 : 1
   return Math.round(base * durationFactor)
@@ -521,6 +552,13 @@ const ensureReferenceCapacity = (maxReferenceImages: number) => {
 }
 
 const normalizeModelDependentState = () => {
+  if (!availableVideoModels.value.some((model) => model.id === form.model)) {
+    const preferredModel =
+      pricingStore.getDefaultModel('video') ||
+      availableVideoModels.value[0]?.id ||
+      initialVideoModel.id
+    form.model = preferredModel
+  }
   const model = currentModelConfig.value
   generationMode.value = resolveAllowedVideoMode(generationMode.value, model)
   ensureReferenceCapacity(model.maxReferenceImages)
@@ -533,6 +571,8 @@ const normalizeModelDependentState = () => {
   if (!model.aspectRatioOptions.includes(form.aspectRatio)) {
     form.aspectRatio = model.defaultAspectRatio
   }
+  form.generateAudio = model.supportsAudioToggle ? model.defaultGenerateAudio : false
+  form.watermark = model.supportsWatermarkToggle ? model.defaultWatermark : false
   if (generationMode.value === 'image' && activeMediaTab.value !== 'image') {
     activeMediaTab.value = 'image'
   }
@@ -553,7 +593,8 @@ const assignReferenceToSlot = (reference: ReferenceSource, index = activeReferen
   }
   next[safeIndex] = reference
   selectedReferences.value = next.slice(0, max)
-  activeReferenceSlot.value = safeIndex
+  const nextEmptyIndex = selectedReferences.value.findIndex((item) => !item)
+  activeReferenceSlot.value = nextEmptyIndex >= 0 ? nextEmptyIndex : safeIndex
 }
 
 const changeGenerationMode = (mode: VideoGenerationMode) => {
@@ -571,6 +612,8 @@ const resetForm = () => {
   form.aspectRatio = model.defaultAspectRatio
   form.motionLevel = 2
   form.cameraMotion = ''
+  form.generateAudio = model.defaultGenerateAudio
+  form.watermark = model.defaultWatermark
   selectedReferences.value = Array.from({ length: model.maxReferenceImages }, () => null)
   activeReferenceSlot.value = 0
 }
@@ -613,6 +656,11 @@ const formatTime = (value?: string) =>
     : ''
 const isAssetVideo = (item: Asset | VideoGeneration): item is Asset => 'type' in item
 const resolveVideoStatus = (item: Asset | VideoGeneration) => ('status' in item ? statusTextMap[item.status] : '素材视频')
+const isGeneratedVideo = (item: Asset | VideoGeneration): item is VideoGeneration => 'status' in item
+const isFailedGeneratedVideo = (item: Asset | VideoGeneration): item is VideoGeneration =>
+  isGeneratedVideo(item) && item.status === 'failed'
+const resolveVideoError = (item: Asset | VideoGeneration) =>
+  isGeneratedVideo(item) ? item.error_msg?.trim() || '视频生成失败，请检查模型配置后重试' : ''
 const markAssetImageBroken = (asset: Asset) => {
   brokenAssetImageIds.value = addToSet(brokenAssetImageIds.value, String(asset.id))
   materialImageAssets.value = materialImageAssets.value.filter(isValidImageAsset)
@@ -642,6 +690,8 @@ const loadReferenceAssets = async () => {
   try {
     const { items } = await assetAPI.listAssets({ type: 'image', page: 1, page_size: 60 })
     materialImageAssets.value = items.filter(isValidImageAsset)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '参考图上传失败')
   } finally {
     referenceLibraryLoading.value = false
   }
@@ -659,13 +709,29 @@ const loadToolboxImages = async () => {
 
 const loadToolboxVideos = async () => {
   if (onlyProcessing.value) {
-    const [pending, processing] = await Promise.all([
+    const [pending, processing, failed] = await Promise.all([
       videoAPI.listVideos({ status: 'pending', page: 1, page_size: 60 }),
-      videoAPI.listVideos({ status: 'processing', page: 1, page_size: 60 })
+      videoAPI.listVideos({ status: 'processing', page: 1, page_size: 60 }),
+      videoAPI.listVideos({ status: 'failed', page: 1, page_size: 20 })
     ])
-    processingVideos.value = [...pending.items, ...processing.items].filter(
-      (item) => !item.drama_id && !item.storyboard_id && !item.image_gen_id
-    )
+    const isToolboxVideo = (item: VideoGeneration) => !item.drama_id && !item.storyboard_id && !item.image_gen_id
+    const isRecentFailure = (item: VideoGeneration) => {
+      const createdAt = new Date(item.created_at).getTime()
+      return Number.isFinite(createdAt) && Date.now() - createdAt <= 10 * 60 * 1000
+    }
+
+    processingVideos.value = [...pending.items, ...processing.items, ...failed.items]
+      .filter((item) => isToolboxVideo(item) && (item.status !== 'failed' || isRecentFailure(item)))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+
+    const nextSurfaced = new Set(surfacedFailedVideoIds.value)
+    processingVideos.value
+      .filter((item) => item.status === 'failed' && !nextSurfaced.has(String(item.id)))
+      .forEach((item) => {
+        nextSurfaced.add(String(item.id))
+        ElMessage.error(resolveVideoError(item))
+      })
+    surfacedFailedVideoIds.value = nextSurfaced
     completedToolboxVideos.value = []
     return
   }
@@ -735,7 +801,7 @@ const handleReferenceFileChange = async (event: Event) => {
   if (!file) return
   uploadingReference.value = true
   try {
-    const result = await uploadAPI.uploadFile(file, 'images')
+    const result = await uploadAPI.uploadImage(file)
     const reference = buildReferenceSource(file.name, result.url, result.local_path)
     if (!reference) {
       ElMessage.error('参考图上传后无法读取')
@@ -822,18 +888,21 @@ const handleGenerate = async () => {
       aspect_ratio: form.aspectRatio,
       motion_level: form.motionLevel,
       camera_motion: form.cameraMotion || undefined,
+      generate_audio: currentModelConfig.value.supportsAudioToggle ? form.generateAudio : undefined,
+      watermark: currentModelConfig.value.supportsWatermarkToggle ? form.watermark : undefined,
       ...buildVideoReferencePayload(
         generationMode.value,
         selectedReferences.value,
         currentModelConfig.value.maxReferenceImages
       )
     }
-    await videoAPI.generateVideo(payload)
+    const createdVideo = await videoAPI.generateVideo(payload)
     await authStore.refreshMe()
     resetForm()
     activeMediaTab.value = 'video'
     onlyFavorites.value = false
     onlyProcessing.value = true
+    surfacedFailedVideoIds.value = new Set([...surfacedFailedVideoIds.value].filter((id) => id !== String(createdVideo.id)))
     ElMessage.success('视频任务已提交')
     await loadRightPanel()
   } finally {
@@ -867,6 +936,14 @@ watch(
   }
 )
 
+watch(
+  availableVideoModels,
+  () => {
+    normalizeModelDependentState()
+  },
+  { immediate: true }
+)
+
 watch([activeMediaTab, onlyFavorites, onlyProcessing], () => {
   void loadRightPanel()
 })
@@ -878,6 +955,7 @@ watch(showReferenceDialog, (visible) => {
 })
 
 onMounted(async () => {
+  await pricingStore.loadPricing(true)
   normalizeModelDependentState()
   await loadRightPanel()
   startAutoRefresh()
@@ -973,16 +1051,16 @@ onBeforeUnmount(() => {
 
 .reference-slot-row {
   align-items: stretch;
-  gap: 10px;
-  overflow-x: auto;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .reference-slot {
   position: relative;
-  flex: 0 0 92px;
-  height: 72px;
+  flex: 0 0 62px;
+  height: 52px;
   border: 1px dashed var(--el-border-color);
-  border-radius: 12px;
+  border-radius: 8px;
   background: #fff;
   overflow: hidden;
   cursor: pointer;
@@ -1019,21 +1097,21 @@ onBeforeUnmount(() => {
 
 .reference-slot-tag {
   position: absolute;
-  left: 6px;
-  bottom: 6px;
-  padding: 2px 6px;
-  border-radius: 999px;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 4px;
+  border-radius: 6px;
   background: rgba(0, 0, 0, 0.7);
   color: #fff;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .reference-slot-remove {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 22px;
-  height: 22px;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
   border: 0;
   border-radius: 999px;
   display: inline-flex;
@@ -1205,6 +1283,14 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
+}
+
+.media-error-message {
+  padding: 10px 12px 0;
+  color: var(--el-color-danger);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
 }
 
 .media-video {

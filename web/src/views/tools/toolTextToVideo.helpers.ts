@@ -22,6 +22,8 @@ export interface VideoToolModelConfig {
   provider: string
   supportsText: boolean
   supportsImageReference: boolean
+  supportsAudioToggle: boolean
+  supportsWatermarkToggle: boolean
   maxReferenceImages: number
   durationOptions: number[]
   resolutionOptions: string[]
@@ -29,6 +31,8 @@ export interface VideoToolModelConfig {
   defaultDuration: number
   defaultResolution: string
   defaultAspectRatio: string
+  defaultGenerateAudio: boolean
+  defaultWatermark: boolean
 }
 
 export interface VideoReferencePayload {
@@ -38,6 +42,13 @@ export interface VideoReferencePayload {
   reference_image_urls?: string[]
 }
 
+export interface VideoToolPlatformConfig {
+  service_type?: string
+  provider?: string
+  model?: string[]
+  is_active?: boolean
+}
+
 export const VIDEO_TOOL_MODELS: VideoToolModelConfig[] = [
   {
     id: 'doubao-seedance-1-5-pro-251215',
@@ -45,13 +56,17 @@ export const VIDEO_TOOL_MODELS: VideoToolModelConfig[] = [
     provider: 'doubao',
     supportsText: true,
     supportsImageReference: true,
+    supportsAudioToggle: false,
+    supportsWatermarkToggle: false,
     maxReferenceImages: 2,
     durationOptions: [5, 10],
     resolutionOptions: ['720p', '1080p'],
     aspectRatioOptions: ['16:9', '9:16'],
     defaultDuration: 5,
     defaultResolution: '720p',
-    defaultAspectRatio: '16:9'
+    defaultAspectRatio: '16:9',
+    defaultGenerateAudio: false,
+    defaultWatermark: false
   },
   {
     id: 'doubao-seedance-1-0-lite-t2v-250428',
@@ -59,13 +74,17 @@ export const VIDEO_TOOL_MODELS: VideoToolModelConfig[] = [
     provider: 'doubao',
     supportsText: true,
     supportsImageReference: false,
+    supportsAudioToggle: false,
+    supportsWatermarkToggle: false,
     maxReferenceImages: 0,
     durationOptions: [5],
     resolutionOptions: ['720p'],
     aspectRatioOptions: ['16:9', '9:16'],
     defaultDuration: 5,
     defaultResolution: '720p',
-    defaultAspectRatio: '16:9'
+    defaultAspectRatio: '16:9',
+    defaultGenerateAudio: false,
+    defaultWatermark: false
   },
   {
     id: 'doubao-seedance-1-0-pro-fast-251015',
@@ -73,15 +92,238 @@ export const VIDEO_TOOL_MODELS: VideoToolModelConfig[] = [
     provider: 'doubao',
     supportsText: true,
     supportsImageReference: true,
+    supportsAudioToggle: false,
+    supportsWatermarkToggle: false,
     maxReferenceImages: 4,
     durationOptions: [5, 10],
     resolutionOptions: ['720p', '1080p'],
     aspectRatioOptions: ['16:9', '9:16'],
     defaultDuration: 5,
     defaultResolution: '720p',
-    defaultAspectRatio: '16:9'
+    defaultAspectRatio: '16:9',
+    defaultGenerateAudio: false,
+    defaultWatermark: false
   }
 ]
+
+export const inferVideoToolModelConfig = (
+  modelId: string,
+  provider?: string
+): VideoToolModelConfig => {
+  const matched = VIDEO_TOOL_MODELS.find((item) => item.id === modelId)
+  if (matched) {
+    return matched
+  }
+
+  const normalizedModel = (modelId || '').trim().toLowerCase()
+  const normalizedProvider = (provider || '').trim().toLowerCase()
+
+  if (normalizedModel.includes('lite-t2v')) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: normalizedProvider || 'doubao',
+      supportsText: true,
+      supportsImageReference: false,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: false,
+      maxReferenceImages: 0,
+      durationOptions: [5],
+      resolutionOptions: ['720p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: false
+    }
+  }
+
+  if (normalizedModel.includes('lite-i2v')) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: normalizedProvider || 'doubao',
+      supportsText: false,
+      supportsImageReference: true,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: false,
+      maxReferenceImages: 6,
+      durationOptions: [5],
+      resolutionOptions: ['720p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: false
+    }
+  }
+
+  if (normalizedModel.startsWith('ant-')) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: normalizedProvider || 'openai',
+      supportsText: true,
+      supportsImageReference: true,
+      supportsAudioToggle: true,
+      supportsWatermarkToggle: true,
+      maxReferenceImages: 10,
+      durationOptions: [-1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      resolutionOptions: ['480p', '720p'],
+      aspectRatioOptions: ['adaptive', '16:9', '4:3', '1:1', '3:4', '9:16', '21:9'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: true,
+      defaultWatermark: true
+    }
+  }
+
+  if (
+    normalizedProvider === 'doubao' ||
+    normalizedProvider === 'volces' ||
+    normalizedProvider === 'volcengine' ||
+    normalizedModel.startsWith('doubao-') ||
+    normalizedModel.startsWith('seedance')
+  ) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: normalizedProvider || 'doubao',
+      supportsText: true,
+      supportsImageReference: true,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: false,
+      maxReferenceImages: 4,
+      durationOptions: [5, 10],
+      resolutionOptions: ['720p', '1080p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: false
+    }
+  }
+
+  if (normalizedProvider === 'runway' || normalizedModel.startsWith('runway')) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: 'runway',
+      supportsText: true,
+      supportsImageReference: true,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: false,
+      maxReferenceImages: 2,
+      durationOptions: [5, 10],
+      resolutionOptions: ['720p', '1080p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: false
+    }
+  }
+
+  if (normalizedProvider === 'pika' || normalizedModel.startsWith('pika')) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: 'pika',
+      supportsText: true,
+      supportsImageReference: true,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: false,
+      maxReferenceImages: 6,
+      durationOptions: [5, 10],
+      resolutionOptions: ['720p', '1080p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: false
+    }
+  }
+
+  if (
+    normalizedProvider === 'minimax' ||
+    normalizedModel.startsWith('minimax') ||
+    normalizedModel.startsWith('hailuo')
+  ) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: 'minimax',
+      supportsText: true,
+      supportsImageReference: true,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: false,
+      maxReferenceImages: 1,
+      durationOptions: [5, 10],
+      resolutionOptions: ['720p', '1080p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: false
+    }
+  }
+
+  if (normalizedProvider === 'openai' || normalizedModel.startsWith('sora')) {
+    return {
+      id: modelId,
+      label: modelId,
+      provider: 'openai',
+      supportsText: true,
+      supportsImageReference: true,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: false,
+      maxReferenceImages: 2,
+      durationOptions: [5, 10],
+      resolutionOptions: ['720p', '1080p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: false
+    }
+  }
+
+  return {
+    id: modelId,
+    label: modelId,
+    provider: provider || 'doubao',
+    supportsText: true,
+    supportsImageReference: true,
+    supportsAudioToggle: false,
+    supportsWatermarkToggle: false,
+    maxReferenceImages: 1,
+    durationOptions: [5],
+    resolutionOptions: ['720p'],
+    aspectRatioOptions: ['16:9', '9:16'],
+    defaultDuration: 5,
+    defaultResolution: '720p',
+    defaultAspectRatio: '16:9',
+    defaultGenerateAudio: false,
+    defaultWatermark: false
+  }
+}
+
+export const resolveVideoToolModels = (platformConfigs?: VideoToolPlatformConfig[]) => {
+  const dynamicModels = (platformConfigs || [])
+    .filter((cfg) => cfg.service_type === 'video' && cfg.is_active && Array.isArray(cfg.model))
+    .flatMap((cfg) => (cfg.model || []).map((modelId) => inferVideoToolModelConfig(modelId, cfg.provider)))
+
+  const deduped = Array.from(new Map(dynamicModels.map((item) => [item.id, item])).values())
+  return deduped.length > 0 ? deduped : VIDEO_TOOL_MODELS
+}
 
 export const VIDEO_PROMPT_TEMPLATES: VideoPromptTemplate[] = [
   {
@@ -125,8 +367,10 @@ export const pickRandomVideoPromptTemplate = (templates: VideoPromptTemplate[]) 
   return templates[index]
 }
 
-export const getVideoToolModelConfig = (modelId: string) =>
-  VIDEO_TOOL_MODELS.find((item) => item.id === modelId) || VIDEO_TOOL_MODELS[0]
+export const getVideoToolModelConfig = (
+  modelId: string,
+  models: VideoToolModelConfig[] = VIDEO_TOOL_MODELS
+) => models.find((item) => item.id === modelId) || models[0] || VIDEO_TOOL_MODELS[0]
 
 export const resolveAllowedVideoMode = (
   requestedMode: VideoGenerationMode,
@@ -145,7 +389,12 @@ export const createReferenceSlots = (
   references: Array<VideoReferenceSource | null>,
   maxReferenceImages: number
 ) => {
-  const slotCount = Math.max(maxReferenceImages, 0)
+  const max = Math.max(maxReferenceImages, 0)
+  const lastFilledIndex = references.reduce(
+    (lastIndex, reference, index) => (reference ? index : lastIndex),
+    -1
+  )
+  const slotCount = Math.min(max, Math.max(1, lastFilledIndex + 2))
   return Array.from({ length: slotCount }, (_, index) => references[index] ?? null)
 }
 
