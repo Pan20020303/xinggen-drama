@@ -182,6 +182,33 @@ export const inferVideoToolModelConfig = (
   }
 
   if (
+    normalizedProvider === 'aliyun' ||
+    normalizedProvider === 'dashscope' ||
+    normalizedModel.startsWith('wan')
+  ) {
+    const isImageToVideo = normalizedModel.includes('i2v')
+    const isTextToVideo = normalizedModel.includes('t2v')
+    return {
+      id: modelId,
+      label: modelId,
+      provider: normalizedProvider || 'aliyun',
+      supportsText: !isImageToVideo || isTextToVideo,
+      supportsImageReference: isImageToVideo,
+      supportsAudioToggle: false,
+      supportsWatermarkToggle: true,
+      maxReferenceImages: isImageToVideo ? 1 : 0,
+      durationOptions: [5, 10],
+      resolutionOptions: ['720p', '1080p'],
+      aspectRatioOptions: ['16:9', '9:16'],
+      defaultDuration: 5,
+      defaultResolution: '1080p',
+      defaultAspectRatio: '16:9',
+      defaultGenerateAudio: false,
+      defaultWatermark: true
+    }
+  }
+
+  if (
     normalizedProvider === 'doubao' ||
     normalizedProvider === 'volces' ||
     normalizedProvider === 'volcengine' ||
