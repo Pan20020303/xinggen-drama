@@ -187,16 +187,17 @@ export const inferVideoToolModelConfig = (
     normalizedModel.startsWith('wan')
   ) {
     const isImageToVideo = normalizedModel.includes('i2v')
+    const isReferenceToVideo = normalizedModel.includes('r2v')
     const isTextToVideo = normalizedModel.includes('t2v')
     return {
       id: modelId,
       label: modelId,
       provider: normalizedProvider || 'aliyun',
-      supportsText: !isImageToVideo || isTextToVideo,
-      supportsImageReference: isImageToVideo,
+      supportsText: !isImageToVideo || isTextToVideo || isReferenceToVideo,
+      supportsImageReference: isImageToVideo || isReferenceToVideo,
       supportsAudioToggle: false,
       supportsWatermarkToggle: true,
-      maxReferenceImages: isImageToVideo ? 1 : 0,
+      maxReferenceImages: isImageToVideo || isReferenceToVideo ? 9 : 0,
       durationOptions: [5, 10],
       resolutionOptions: ['720p', '1080p'],
       aspectRatioOptions: ['16:9', '9:16'],

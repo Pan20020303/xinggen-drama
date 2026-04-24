@@ -126,6 +126,16 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			URL:  options.LastFrameURL,
 		})
 	}
+	for _, refURL := range options.ReferenceImageURLs {
+		refURL = strings.TrimSpace(refURL)
+		if refURL == "" {
+			continue
+		}
+		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
+			Type: "reference_image",
+			URL:  refURL,
+		})
+	}
 
 	if options.Resolution != "" {
 		reqBody.Parameters.Resolution = strings.ToUpper(options.Resolution)
