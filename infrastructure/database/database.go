@@ -115,6 +115,66 @@ func AutoMigrate(db *gorm.DB) error {
 		}
 	}
 
+	if err := ensureTeamCollaborationSchema(db); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func ensureTeamCollaborationSchema(db *gorm.DB) error {
+	switch db.Dialector.Name() {
+	case "mysql":
+		statements := []string{
+			`CREATE TABLE IF NOT EXISTS teams (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				name VARCHAR(120) NOT NULL,
+				avatar_url VARCHAR(1000) NULL,
+				owner_id BIGINT UNSIGNED NOT NULL,
+				created_at DATETIME(3) NOT NULL,
+				updated_at DATETIME(3) NOT NULL,
+				PRIMARY KEY (id),
+				INDEX idx_teams_owner_id (owner_id)
+			)`,
+			`CREATE TABLE IF NOT EXISTS team_members (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				team_id BIGINT UNSIGNED NOT NULL,
+				user_id BIGINT UNSIGNED NOT NULL,
+				role VARCHAR(20) NOT NULL DEFAULT 'member',
+				created_at DATETIME(3) NOT NULL,
+				updated_at DATETIME(3) NOT NULL,
+				PRIMARY KEY (id),
+				UNIQUE INDEX idx_team_member_user (team_id, user_id),
+				INDEX idx_team_members_user_id (user_id)
+			)`,
+			`CREATE TABLE IF NOT EXISTS team_invites (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				team_id BIGINT UNSIGNED NOT NULL,
+				code VARCHAR(64) NOT NULL,
+				role VARCHAR(20) NOT NULL DEFAULT 'member',
+				status VARCHAR(20) NOT NULL DEFAULT 'active',
+				created_by BIGINT UNSIGNED NOT NULL,
+				used_by BIGINT UNSIGNED NULL,
+				used_at DATETIME(3) NULL,
+				expires_at DATETIME(3) NOT NULL,
+				created_at DATETIME(3) NOT NULL,
+				updated_at DATETIME(3) NOT NULL,
+				PRIMARY KEY (id),
+				UNIQUE INDEX idx_team_invites_code (code),
+				INDEX idx_team_invites_team_id (team_id),
+				INDEX idx_team_invites_status (status),
+				INDEX idx_team_invites_created_by (created_by),
+				INDEX idx_team_invites_used_by (used_by),
+				INDEX idx_team_invites_expires_at (expires_at)
+			)`,
+		}
+		for _, statement := range statements {
+			if err := db.Exec(statement).Error; err != nil {
+				return err
+			}
+		}
+	}
+
 	return nil
 }
 
