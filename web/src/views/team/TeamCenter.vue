@@ -154,6 +154,7 @@ const pendingInviteCode = computed(() => {
   return typeof code === 'string' ? code : ''
 })
 const createForm = reactive({ name: '' })
+const LAN_INVITE_HOST = '192.168.110.246'
 const canSubmitCreateTeam = computed(() => createForm.name.trim().length > 0 && !creating.value)
 
 const selectedMembership = computed(() => memberships.value.find((item) => item.team_id === selectedTeamId.value))
@@ -220,8 +221,16 @@ async function createInvite() {
     role: 'member',
     expire_days: 7
   })
-  latestInviteLink.value = `${window.location.origin}/teams?code=${invite.code}`
+  latestInviteLink.value = `${getInviteOrigin()}/teams?code=${invite.code}`
   ElMessage.success('邀请链接已生成')
+}
+
+function getInviteOrigin() {
+  const { protocol, hostname, port, origin } = window.location
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    return `${protocol}//${LAN_INVITE_HOST}${port ? `:${port}` : ''}`
+  }
+  return origin
 }
 
 async function joinTeam() {
