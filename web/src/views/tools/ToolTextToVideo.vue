@@ -298,9 +298,15 @@
                 <article
                   v-if="item.kind === 'asset'"
                   class="media-card media-card--image"
-                  @click="useAssetAsReference(item.asset)"
                 >
-                  <img :src="getImageUrl(item.asset)" class="media-image" @error="markAssetImageBroken(item.asset)" />
+                  <el-image
+                    :src="getImageUrl(item.asset)"
+                    fit="cover"
+                    class="media-image"
+                    :preview-src-list="[getImageUrl(item.asset)]"
+                    preview-teleported
+                    @error="markAssetImageBroken(item.asset)"
+                  />
                   <div class="media-overlay-actions">
                     <el-button size="small" circle @click.stop="toggleFavorite(item.asset)">
                       <el-icon><Star /></el-icon>
@@ -312,9 +318,15 @@
                 <article
                   v-else-if="item.kind === 'generated'"
                   class="media-card media-card--image"
-                  @click="useGeneratedImageAsReference(item.image)"
                 >
-                  <img :src="getImageUrl(item.image)" class="media-image" @error="markGeneratedImageBroken(item.image)" />
+                  <el-image
+                    :src="getImageUrl(item.image)"
+                    fit="cover"
+                    class="media-image"
+                    :preview-src-list="[getImageUrl(item.image)]"
+                    preview-teleported
+                    @error="markGeneratedImageBroken(item.image)"
+                  />
                   <div class="media-overlay-actions">
                     <el-button
                       v-if="!importedImageIds.has(String(item.image.id))"
@@ -336,7 +348,7 @@
                       :src="getImageUrl(image)"
                       class="group-image"
                       @error="markGeneratedImageBroken(image)"
-                      @click.stop="reuseImageAsReference(image)"
+                      @click.stop="openImagePreview(getImageUrl(image))"
                     />
                   </div>
                   <div class="media-card-footer">
@@ -414,7 +426,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElImageViewer, ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Close, Delete, MagicStick, Plus, Refresh, Star } from '@element-plus/icons-vue'
 import { AppHeader } from '@/components/common'
 import { useAuthStore } from '@/stores/auth'
@@ -714,6 +726,14 @@ const resetForm = () => {
 }
 
 const openReferencePicker = () => referenceInputRef.value?.click()
+const openImagePreview = (url: string) => {
+  if (!url) return
+  ElImageViewer({
+    urlList: [url],
+    initialIndex: 0,
+    teleported: true
+  })
+}
 const handleReferenceSlotClick = (index: number) => {
   activeReferenceSlot.value = index
   if (!referenceSlots.value[index]) {
