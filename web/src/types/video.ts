@@ -59,6 +59,17 @@ export interface GenerateVideoRequest {
   first_frame_url?: string  // 首帧图片URL
   last_frame_url?: string   // 尾帧图片URL
   reference_image_urls?: string[]  // 多图参考模式
+  reference_map?: Array<{
+    alias: string
+    canonical_name: string
+    image_key: string
+    slot_index: number
+    name: string
+    url: string
+    local_path?: string
+    source_type?: string
+    source_id?: string
+  }>
 }
 
 export interface VideoGenerationListParams {

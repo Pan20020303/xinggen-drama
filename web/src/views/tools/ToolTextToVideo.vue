@@ -460,6 +460,8 @@ import { groupGeneratedImages, type DisplayItem } from './toolTextToImage.helper
 type ReferenceSource = VideoReferenceSource & {
   name: string
   previewUrl: string
+  sourceType?: 'upload' | 'asset' | 'generated'
+  sourceId?: string
 }
 
 type ReferenceMentionOption = {
@@ -467,6 +469,7 @@ type ReferenceMentionOption = {
   reference: ReferenceSource
   label: string
   token: string
+  canonicalName: string
 }
 
 const router = useRouter()
@@ -540,26 +543,32 @@ const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspect
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
 const showPromptTemplates = computed(() => generationMode.value === 'text')
-const buildReferenceMentionToken = (reference: ReferenceSource, index: number) => {
+const buildReferenceMentionName = (reference: ReferenceSource, index: number) => {
   const name = reference.name.trim().replace(/^@+/, '')
-  return `@${name || `参考图${index + 1}`}`
+  return name || `参考图${index + 1}`
 }
-const referenceMentionOptions = computed(() =>
-  selectedReferences.value
-    .map((reference, index) =>
-      reference
-        ? {
-            index,
-            reference,
-            label: `参考图${index + 1}`,
-            token: buildReferenceMentionToken(reference, index)
-          }
-        : null
-    )
-    .filter(
-      (option): option is ReferenceMentionOption => Boolean(option)
-    )
-)
+const referenceMentionOptions = computed(() => {
+  const nameCounts = new Map<string, number>()
+  return selectedReferences.value
+    .map((reference, index) => {
+      if (!reference) return null
+
+      const baseName = buildReferenceMentionName(reference, index)
+      const normalizedName = baseName.toLowerCase()
+      const count = (nameCounts.get(normalizedName) || 0) + 1
+      nameCounts.set(normalizedName, count)
+      const canonicalName = count > 1 ? `${baseName}(${count})` : baseName
+
+      return {
+        index,
+        reference,
+        label: `参考图${index + 1}`,
+        token: `@${canonicalName}`,
+        canonicalName
+      }
+    })
+    .filter((option): option is ReferenceMentionOption => Boolean(option))
+})
 const filteredReferenceMentionOptions = computed(() => {
   const keyword = referenceMentionSearch.value.trim().replace(/^@/, '').toLowerCase()
   if (!keyword) return referenceMentionOptions.value
@@ -819,18 +828,40 @@ const insertReferenceMention = (option: ReferenceMentionOption) => {
     nextTextarea.setSelectionRange(nextCursor, nextCursor)
   })
 }
+const getMentionedReferenceOptions = (prompt: string) => {
+  return referenceMentionOptions.value.filter((option) => prompt.includes(option.token))
+}
+const buildReferenceMapForGeneration = () => {
+  return referenceMentionOptions.value.map((option) => ({
+    alias: option.token,
+    canonical_name: option.canonicalName,
+    image_key: `image_${option.index + 1}`,
+    slot_index: option.index,
+    name: option.reference.name,
+    url: option.reference.url,
+    local_path: option.reference.localPath,
+    source_type: option.reference.sourceType,
+    source_id: option.reference.sourceId
+  }))
+}
 const buildPromptForGeneration = () => {
   const prompt = form.prompt.trim()
   if (generationMode.value !== 'image') return prompt
 
-  const referencedOptions = referenceMentionOptions.value.filter((option) => prompt.includes(option.token))
-  if (referencedOptions.length === 0) return prompt
+  const referenceOptions = referenceMentionOptions.value
+  if (referenceOptions.length === 0) return prompt
 
-  const referenceGuide = referencedOptions
-    .map((option) => `${option.token} 对应第 ${option.index + 1} 张参考图（${option.reference.name}）`)
+  const referenceGuide = referenceOptions
+    .map((option) => `image_${option.index + 1} = ${option.token}（原名：${option.reference.name}，对应第 ${option.index + 1} 张参考图）`)
     .join('；')
+  const mentionedGuide = getMentionedReferenceOptions(prompt)
+    .map((option) => `${option.token} 请严格使用 image_${option.index + 1}`)
+    .join('；')
+  const instruction = mentionedGuide
+    ? `用户在提示词中点名引用：${mentionedGuide}。`
+    : '用户未在提示词中点名引用某张图，请按参考图顺序理解 image_1、image_2 等输入图。'
 
-  return `参考图引用关系：${referenceGuide}\n${prompt}`
+  return `参考图绑定关系：${referenceGuide}\n${instruction}\n${prompt}`
 }
 const formatTime = (value?: string) =>
   value
@@ -941,7 +972,13 @@ const loadRightPanel = async () => {
   }
 }
 
-const buildReferenceSource = (name: string, url?: string, localPath?: string): ReferenceSource | null => {
+const buildReferenceSource = (
+  name: string,
+  url?: string,
+  localPath?: string,
+  sourceType?: ReferenceSource['sourceType'],
+  sourceId?: string
+): ReferenceSource | null => {
   const previewUrl = fixImageUrl(localPath || url || '')
   if (!previewUrl) {
     return null
@@ -950,13 +987,15 @@ const buildReferenceSource = (name: string, url?: string, localPath?: string): R
     name,
     url: previewUrl,
     localPath,
-    previewUrl
+    previewUrl,
+    sourceType,
+    sourceId
   }
 }
 
 const useAssetAsReference = (asset: Asset) => {
   changeGenerationMode('image')
-  const reference = buildReferenceSource(asset.name, getImageUrl(asset), asset.local_path)
+  const reference = buildReferenceSource(asset.name, getImageUrl(asset), asset.local_path, 'asset', String(asset.id))
   if (!reference) {
     ElMessage.warning('该素材图片不可用')
     return
@@ -967,7 +1006,7 @@ const useAssetAsReference = (asset: Asset) => {
 
 const useGeneratedImageAsReference = (image: ImageGeneration) => {
   changeGenerationMode('image')
-  const reference = buildReferenceSource(`工具图片 ${image.id}`, getImageUrl(image), image.local_path)
+  const reference = buildReferenceSource(`工具图片 ${image.id}`, getImageUrl(image), image.local_path, 'generated', String(image.id))
   if (!reference) {
     ElMessage.warning('该工具图片不可用')
     return
@@ -989,7 +1028,7 @@ const handleReferenceFileChange = async (event: Event) => {
   uploadingReference.value = true
   try {
     const result = await uploadAPI.uploadImage(file)
-    const reference = buildReferenceSource(file.name, result.url, result.local_path)
+    const reference = buildReferenceSource(file.name, result.url, result.local_path, 'upload', result.local_path || result.url)
     if (!reference) {
       ElMessage.error('参考图上传后无法读取')
       return
@@ -1077,6 +1116,7 @@ const handleGenerate = async () => {
       camera_motion: form.cameraMotion || undefined,
       generate_audio: currentModelConfig.value.supportsAudioToggle ? form.generateAudio : undefined,
       watermark: currentModelConfig.value.supportsWatermarkToggle ? form.watermark : undefined,
+      reference_map: generationMode.value === 'image' ? buildReferenceMapForGeneration() : undefined,
       ...buildVideoReferencePayload(
         generationMode.value,
         selectedReferences.value,
