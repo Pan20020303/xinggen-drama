@@ -29,13 +29,10 @@ type VideoGenerationJobPayload struct {
 }
 
 type StoryboardGenerationJobPayload struct {
-	UserID        uint   `json:"user_id"`
-	TaskID        string `json:"task_id"`
-	EpisodeID     string `json:"episode_id"`
-	Model         string `json:"model"`
-	ScriptContent string `json:"script_content"`
-	CharacterList string `json:"character_list"`
-	SceneList     string `json:"scene_list"`
+	UserID    uint   `json:"user_id"`
+	TaskID    string `json:"task_id"`
+	EpisodeID string `json:"episode_id"`
+	Model     string `json:"model"`
 }
 
 type CharacterExtractionJobPayload struct {

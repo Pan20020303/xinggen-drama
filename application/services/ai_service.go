@@ -94,6 +94,13 @@ func (s *AIService) CreateConfig(req *CreateAIConfigRequest, userIDs ...uint) (*
 					queryEndpoint = "/videos/{taskId}"
 				}
 			}
+		case "aliyun", "dashscope":
+			if req.ServiceType == "video" {
+				endpoint = "/services/aigc/video-generation/video-synthesis"
+				if queryEndpoint == "" {
+					queryEndpoint = "/tasks/{task_id}"
+				}
+			}
 		case "chatfire":
 			if req.ServiceType == "text" {
 				endpoint = "/chat/completions"
@@ -127,15 +134,20 @@ func (s *AIService) CreateConfig(req *CreateAIConfigRequest, userIDs ...uint) (*
 	}
 
 	config := &models.AIServiceConfig{
-		UserID:        userID,
-		ServiceType:   req.ServiceType,
-		Name:          req.Name,
-		Provider:      req.Provider,
-		BaseURL:       req.BaseURL,
-		APIKey:        req.APIKey,
-		Model:         req.Model,
+		UserID:      userID,
+		ServiceType: req.ServiceType,
+		Name:        req.Name,
+		Provider:    req.Provider,
+		BaseURL:     req.BaseURL,
+		APIKey:      req.APIKey,
+		Model:       req.Model,
 		// Pricing is platform-defined. User configs can change provider/key/model, but not per-call pricing.
-		CreditCost:    func() int { if userID == 0 { return req.CreditCost }; return 0 }(),
+		CreditCost: func() int {
+			if userID == 0 {
+				return req.CreditCost
+			}
+			return 0
+		}(),
 		Endpoint:      endpoint,
 		QueryEndpoint: queryEndpoint,
 		Priority:      req.Priority,
@@ -283,6 +295,11 @@ func (s *AIService) UpdatePlatformConfig(configID uint, req *UpdateAIConfigReque
 			} else if serviceType == "video" {
 				updates["endpoint"] = "/videos"
 				updates["query_endpoint"] = "/videos/{taskId}"
+			}
+		case "aliyun", "dashscope":
+			if serviceType == "video" {
+				updates["endpoint"] = "/services/aigc/video-generation/video-synthesis"
+				updates["query_endpoint"] = "/tasks/{task_id}"
 			}
 		case "chatfire":
 			if serviceType == "text" {

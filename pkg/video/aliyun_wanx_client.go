@@ -1,0 +1,237 @@
+package video
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/drama-generator/backend/pkg/usage"
+)
+
+type AliyunWanxClient struct {
+	BaseURL       string
+	APIKey        string
+	Model         string
+	Endpoint      string
+	QueryEndpoint string
+	HTTPClient    *http.Client
+	lastUsage     usage.TokenUsage
+}
+
+type aliyunWanxMedia struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+type aliyunWanxRequest struct {
+	Model string `json:"model"`
+	Input struct {
+		Prompt string            `json:"prompt,omitempty"`
+		Media  []aliyunWanxMedia `json:"media,omitempty"`
+	} `json:"input"`
+	Parameters struct {
+		Resolution string `json:"resolution,omitempty"`
+		Duration   int    `json:"duration,omitempty"`
+		Seed       *int64 `json:"seed,omitempty"`
+		Watermark  *bool  `json:"watermark,omitempty"`
+	} `json:"parameters,omitempty"`
+}
+
+type aliyunWanxResponse struct {
+	RequestID string `json:"request_id"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Output    struct {
+		TaskID     string `json:"task_id"`
+		TaskStatus string `json:"task_status"`
+		VideoURL   string `json:"video_url"`
+		Code       string `json:"code"`
+		Message    string `json:"message"`
+	} `json:"output"`
+}
+
+func NewAliyunWanxClient(baseURL, apiKey, model, endpoint, queryEndpoint string) *AliyunWanxClient {
+	if endpoint == "" {
+		endpoint = "/services/aigc/video-generation/video-synthesis"
+	}
+	if queryEndpoint == "" {
+		queryEndpoint = "/tasks/{task_id}"
+	}
+
+	return &AliyunWanxClient{
+		BaseURL:       strings.TrimRight(baseURL, "/"),
+		APIKey:        apiKey,
+		Model:         model,
+		Endpoint:      endpoint,
+		QueryEndpoint: queryEndpoint,
+		HTTPClient: &http.Client{
+			Timeout: 300 * time.Second,
+		},
+	}
+}
+
+func (c *AliyunWanxClient) buildTaskStatusPath(taskID string) string {
+	queryPath := c.QueryEndpoint
+	switch {
+	case strings.Contains(queryPath, "{taskId}"):
+		return strings.ReplaceAll(queryPath, "{taskId}", taskID)
+	case strings.Contains(queryPath, "{task_id}"):
+		return strings.ReplaceAll(queryPath, "{task_id}", taskID)
+	default:
+		return strings.TrimRight(queryPath, "/") + "/" + taskID
+	}
+}
+
+func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoOption) (*VideoResult, error) {
+	c.lastUsage = usage.TokenUsage{}
+
+	options := &VideoOptions{
+		Duration:    5,
+		Resolution:  "1080P",
+		AspectRatio: "16:9",
+	}
+	for _, opt := range opts {
+		opt(options)
+	}
+
+	model := c.Model
+	if options.Model != "" {
+		model = options.Model
+	}
+
+	reqBody := aliyunWanxRequest{
+		Model: model,
+	}
+	reqBody.Input.Prompt = prompt
+
+	if imageURL != "" {
+		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
+			Type: "first_frame",
+			URL:  imageURL,
+		})
+	}
+	if options.FirstFrameURL != "" {
+		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
+			Type: "first_frame",
+			URL:  options.FirstFrameURL,
+		})
+	}
+	if options.LastFrameURL != "" {
+		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
+			Type: "last_frame",
+			URL:  options.LastFrameURL,
+		})
+	}
+
+	if options.Resolution != "" {
+		reqBody.Parameters.Resolution = strings.ToUpper(options.Resolution)
+	}
+	if options.Duration > 0 {
+		reqBody.Parameters.Duration = options.Duration
+	}
+	if options.Seed != 0 {
+		reqBody.Parameters.Seed = &options.Seed
+	}
+	if options.Watermark != nil {
+		reqBody.Parameters.Watermark = options.Watermark
+	}
+
+	jsonBody, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("marshal request: %w", err)
+	}
+
+	endpoint := c.BaseURL + c.Endpoint
+	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(jsonBody))
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-DashScope-Async", "enable")
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("send request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(body))
+	}
+
+	var result aliyunWanxResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("parse response: %w, body: %s", err, string(body))
+	}
+
+	if result.Code != "" || result.Message != "" {
+		return nil, fmt.Errorf("aliyun wanx error: %s %s", strings.TrimSpace(result.Code), strings.TrimSpace(result.Message))
+	}
+	if result.Output.Code != "" || result.Output.Message != "" {
+		return nil, fmt.Errorf("aliyun wanx task error: %s %s", strings.TrimSpace(result.Output.Code), strings.TrimSpace(result.Output.Message))
+	}
+
+	return &VideoResult{
+		TaskID:    result.Output.TaskID,
+		Status:    result.Output.TaskStatus,
+		VideoURL:  result.Output.VideoURL,
+		Completed: strings.EqualFold(result.Output.TaskStatus, "SUCCEEDED"),
+	}, nil
+}
+
+func (c *AliyunWanxClient) GetTaskStatus(taskID string) (*VideoResult, error) {
+	endpoint := c.BaseURL + c.buildTaskStatusPath(taskID)
+	req, err := http.NewRequest("GET", endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("send request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(body))
+	}
+
+	var result aliyunWanxResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("parse response: %w, body: %s", err, string(body))
+	}
+
+	videoResult := &VideoResult{
+		TaskID:    result.Output.TaskID,
+		Status:    result.Output.TaskStatus,
+		VideoURL:  result.Output.VideoURL,
+		Completed: strings.EqualFold(result.Output.TaskStatus, "SUCCEEDED"),
+	}
+	if result.Output.Message != "" {
+		videoResult.Error = result.Output.Message
+	} else if result.Message != "" {
+		videoResult.Error = result.Message
+	}
+
+	return videoResult, nil
+}
+
+func (c *AliyunWanxClient) GetLastUsage() usage.TokenUsage {
+	return c.lastUsage
+}

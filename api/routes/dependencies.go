@@ -135,8 +135,7 @@ func buildAppDependencies(cfg *config.Config, db *gorm.DB, log *logger.Logger, l
 			if err := json.Unmarshal(job.Payload, &payload); err != nil {
 				return fmt.Errorf("decode storyboard payload: %w", err)
 			}
-			storyboardService.ProcessStoryboardGeneration(payload.UserID, payload.TaskID, payload.EpisodeID, payload.Model, payload.ScriptContent, payload.CharacterList, payload.SceneList)
-			return nil
+			return storyboardService.ProcessStoryboardGenerationJob(payload)
 		})
 		rabbitBus.Register(services.JobTypeCharacterExtraction, func(ctx context.Context, job services.AsyncJob) error {
 			var payload services.CharacterExtractionJobPayload
