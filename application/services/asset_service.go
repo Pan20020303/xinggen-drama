@@ -13,21 +13,24 @@ import (
 )
 
 type AssetService struct {
-	db     *gorm.DB
-	log    *logger.Logger
-	ffmpeg *ffmpeg.FFmpeg
+	db          *gorm.DB
+	log         *logger.Logger
+	ffmpeg      *ffmpeg.FFmpeg
+	teamService *TeamService
 }
 
-func NewAssetService(db *gorm.DB, log *logger.Logger) *AssetService {
+func NewAssetService(db *gorm.DB, log *logger.Logger, teamService *TeamService) *AssetService {
 	return &AssetService{
-		db:     db,
-		log:    log,
-		ffmpeg: ffmpeg.NewFFmpeg(log),
+		db:          db,
+		log:         log,
+		ffmpeg:      ffmpeg.NewFFmpeg(log),
+		teamService: teamService,
 	}
 }
 
 type CreateAssetRequest struct {
 	DramaID      *string          `json:"drama_id"`
+	TeamID       *uint            `json:"team_id"`
 	Name         string           `json:"name" binding:"required"`
 	Description  *string          `json:"description"`
 	Type         models.AssetType `json:"type" binding:"required"`
@@ -57,6 +60,7 @@ type UpdateAssetRequest struct {
 
 type ListAssetsRequest struct {
 	DramaID      *string           `json:"drama_id"`
+	TeamID       *uint             `json:"team_id"`
 	EpisodeID    *uint             `json:"episode_id"`
 	StoryboardID *uint             `json:"storyboard_id"`
 	Type         *models.AssetType `json:"type"`
@@ -69,6 +73,15 @@ type ListAssetsRequest struct {
 }
 
 func (s *AssetService) CreateAsset(userID uint, req *CreateAssetRequest) (*models.Asset, error) {
+	if req.TeamID != nil {
+		if s.teamService == nil {
+			return nil, fmt.Errorf("team service is unavailable")
+		}
+		if err := s.teamService.CanUseTeamAssets(userID, *req.TeamID, true); err != nil {
+			return nil, err
+		}
+	}
+
 	var dramaID *uint
 	if req.DramaID != nil && *req.DramaID != "" {
 		id, err := strconv.ParseUint(*req.DramaID, 10, 32)
@@ -87,6 +100,7 @@ func (s *AssetService) CreateAsset(userID uint, req *CreateAssetRequest) (*model
 
 	asset := &models.Asset{
 		UserID:       userID,
+		TeamID:       req.TeamID,
 		DramaID:      dramaID,
 		Name:         req.Name,
 		Description:  req.Description,
@@ -114,8 +128,11 @@ func (s *AssetService) CreateAsset(userID uint, req *CreateAssetRequest) (*model
 
 func (s *AssetService) UpdateAsset(userID uint, assetID uint, req *UpdateAssetRequest) (*models.Asset, error) {
 	var asset models.Asset
-	if err := s.db.Where("id = ? AND user_id = ?", assetID, userID).First(&asset).Error; err != nil {
+	if err := s.db.Where("id = ?", assetID).First(&asset).Error; err != nil {
 		return nil, fmt.Errorf("asset not found")
+	}
+	if err := s.ensureAssetWriteAccess(userID, &asset); err != nil {
+		return nil, err
 	}
 
 	updates := make(map[string]interface{})
@@ -150,7 +167,10 @@ func (s *AssetService) UpdateAsset(userID uint, assetID uint, req *UpdateAssetRe
 
 func (s *AssetService) GetAsset(userID uint, assetID uint) (*models.Asset, error) {
 	var asset models.Asset
-	if err := s.db.Where("id = ? AND user_id = ?", assetID, userID).First(&asset).Error; err != nil {
+	if err := s.db.Where("id = ?", assetID).First(&asset).Error; err != nil {
+		return nil, err
+	}
+	if err := s.ensureAssetReadAccess(userID, &asset); err != nil {
 		return nil, err
 	}
 
@@ -160,7 +180,18 @@ func (s *AssetService) GetAsset(userID uint, assetID uint) (*models.Asset, error
 }
 
 func (s *AssetService) ListAssets(userID uint, req *ListAssetsRequest) ([]models.Asset, int64, error) {
-	query := s.db.Model(&models.Asset{}).Where("user_id = ?", userID)
+	query := s.db.Model(&models.Asset{})
+	if req.TeamID != nil {
+		if s.teamService == nil {
+			return nil, 0, fmt.Errorf("team service is unavailable")
+		}
+		if err := s.teamService.CanUseTeamAssets(userID, *req.TeamID, false); err != nil {
+			return nil, 0, err
+		}
+		query = query.Where("team_id = ?", *req.TeamID)
+	} else {
+		query = query.Where("user_id = ? AND team_id IS NULL", userID)
+	}
 
 	if req.DramaID != nil {
 		var dramaID uint64
@@ -209,14 +240,14 @@ func (s *AssetService) ListAssets(userID uint, req *ListAssetsRequest) ([]models
 }
 
 func (s *AssetService) DeleteAsset(userID uint, assetID uint) error {
-	result := s.db.Where("id = ? AND user_id = ?", assetID, userID).Delete(&models.Asset{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
+	var asset models.Asset
+	if err := s.db.Where("id = ?", assetID).First(&asset).Error; err != nil {
 		return fmt.Errorf("asset not found")
 	}
-	return nil
+	if err := s.ensureAssetWriteAccess(userID, &asset); err != nil {
+		return err
+	}
+	return s.db.Delete(&asset).Error
 }
 
 func (s *AssetService) ImportFromImageGen(userID uint, imageGenID uint) (*models.Asset, error) {
@@ -316,4 +347,30 @@ func (s *AssetService) ImportFromVideoGen(userID uint, videoGenID uint) (*models
 	}
 
 	return asset, nil
+}
+
+func (s *AssetService) ensureAssetReadAccess(userID uint, asset *models.Asset) error {
+	if asset.TeamID != nil {
+		if s.teamService == nil {
+			return fmt.Errorf("team service is unavailable")
+		}
+		return s.teamService.CanUseTeamAssets(userID, *asset.TeamID, false)
+	}
+	if asset.UserID != userID {
+		return fmt.Errorf("asset not found")
+	}
+	return nil
+}
+
+func (s *AssetService) ensureAssetWriteAccess(userID uint, asset *models.Asset) error {
+	if asset.TeamID != nil {
+		if s.teamService == nil {
+			return fmt.Errorf("team service is unavailable")
+		}
+		return s.teamService.CanUseTeamAssets(userID, *asset.TeamID, true)
+	}
+	if asset.UserID != userID {
+		return fmt.Errorf("asset not found")
+	}
+	return nil
 }

@@ -31,7 +31,7 @@ func newAssetServiceTestDB(t *testing.T) *gorm.DB {
 
 func TestAssetService_ListAssetsFiltersByUser(t *testing.T) {
 	db := newAssetServiceTestDB(t)
-	svc := NewAssetService(db, logger.NewLogger(true))
+	svc := NewAssetService(db, logger.NewLogger(true), NewTeamService(db))
 
 	ownAsset := models.Asset{
 		UserID: 1,
@@ -67,7 +67,7 @@ func TestAssetService_ListAssetsFiltersByUser(t *testing.T) {
 
 func TestAssetService_ImportFromImageGenAllowsToolImagesWithoutDrama(t *testing.T) {
 	db := newAssetServiceTestDB(t)
-	svc := NewAssetService(db, logger.NewLogger(true))
+	svc := NewAssetService(db, logger.NewLogger(true), NewTeamService(db))
 
 	imageURL := "https://example.com/tool-image.png"
 	imageGen := models.ImageGeneration{
@@ -113,7 +113,7 @@ func TestAssetService_ImportFromImageGenAllowsToolImagesWithoutDrama(t *testing.
 
 func TestAssetService_ImportFromImageGenTreatsZeroDramaIDAsNil(t *testing.T) {
 	db := newAssetServiceTestDB(t)
-	svc := NewAssetService(db, logger.NewLogger(true))
+	svc := NewAssetService(db, logger.NewLogger(true), NewTeamService(db))
 
 	imageURL := "https://example.com/tool-image-zero-drama.png"
 	zeroDramaID := uint(0)
@@ -146,7 +146,7 @@ func TestAssetService_ImportFromImageGenTreatsZeroDramaIDAsNil(t *testing.T) {
 
 func TestAssetService_UpdateAssetCanToggleFavorite(t *testing.T) {
 	db := newAssetServiceTestDB(t)
-	svc := NewAssetService(db, logger.NewLogger(true))
+	svc := NewAssetService(db, logger.NewLogger(true), NewTeamService(db))
 
 	asset := models.Asset{
 		UserID:     5,

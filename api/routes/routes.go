@@ -110,6 +110,18 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 			dramas.GET("/:id/props", deps.propHandler.ListProps) // Added prop list route
 		}
 
+		teams := secured.Group("/teams")
+		{
+			teams.GET("", deps.teamHandler.ListTeams)
+			teams.POST("", deps.teamHandler.CreateTeam)
+			teams.POST("/join", deps.teamHandler.JoinByInvite)
+			teams.GET("/:id", deps.teamHandler.GetTeam)
+			teams.GET("/:id/members", deps.teamHandler.ListMembers)
+			teams.POST("/:id/invites", deps.teamHandler.CreateInvite)
+			teams.PATCH("/:id/members/:member_id/role", deps.teamHandler.UpdateMemberRole)
+			teams.DELETE("/:id/members/:member_id", deps.teamHandler.RemoveMember)
+		}
+
 		generation := secured.Group("/generation")
 		{
 			generation.POST("/characters", deps.scriptGenHandler.GenerateCharacters)

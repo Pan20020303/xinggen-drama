@@ -20,7 +20,7 @@
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { useRoute, useRouter } from 'vue-router'
-import { Box, Coin, Document, Files, FolderOpened, Picture, Reading, Tools, User } from '@element-plus/icons-vue'
+import { Box, Coin, Document, Files, FolderOpened, Picture, Reading, Tools, User, UserFilled } from '@element-plus/icons-vue'
 
 interface QuickNavItem {
   key: string
@@ -117,6 +117,13 @@ const items = computed<QuickNavItem[]>(() => {
       target: '/asset-library',
       icon: Files,
       active: route.path.startsWith('/asset-library') || route.path.startsWith('/character-library')
+    },
+    {
+      key: 'teams',
+      label: '团队',
+      target: '/teams',
+      icon: UserFilled,
+      active: route.path.startsWith('/teams')
     },
     {
       key: 'credits',

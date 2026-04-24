@@ -76,6 +76,9 @@ func AutoMigrate(db *gorm.DB) error {
 		&models.User{},
 		&models.CreditTransaction{},
 		&models.AdminAuditLog{},
+		&models.Team{},
+		&models.TeamMember{},
+		&models.TeamInvite{},
 
 		// 核心模型
 		&models.Drama{},

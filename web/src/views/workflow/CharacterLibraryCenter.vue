@@ -17,6 +17,15 @@
           <el-tab-pane label="音频素材" name="audio" />
         </el-tabs>
         <div class="asset-actions-bar">
+          <el-select v-model="selectedScope" class="scope-select" @change="handleScopeChange">
+            <el-option label="我的素材" value="personal" />
+            <el-option
+              v-for="membership in teamMemberships"
+              :key="membership.team_id"
+              :label="membership.team?.name || `团队 #${membership.team_id}`"
+              :value="`team:${membership.team_id}`"
+            />
+          </el-select>
           <el-button v-if="activeTab === 'image'" type="primary" :icon="Upload" :loading="uploading" @click="openUploadPicker">
             上传图片
           </el-button>
@@ -89,12 +98,13 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { Star, StarFilled, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { AppHeader } from '@/components/common'
 import { assetAPI } from '@/api/asset'
 import { uploadAPI } from '@/api/upload'
+import { teamAPI, type TeamMember } from '@/api/team'
 import type { Asset, AssetType } from '@/types/asset'
 import { getImageUrl, getVideoUrl } from '@/utils/image'
 
@@ -104,6 +114,13 @@ const items = ref<Asset[]>([])
 const total = ref(0)
 const activeTab = ref<AssetType>('image')
 const uploadInputRef = ref<HTMLInputElement | null>(null)
+const selectedScope = ref('personal')
+const teamMemberships = ref<TeamMember[]>([])
+const selectedTeamId = computed(() => {
+  if (!selectedScope.value.startsWith('team:')) return undefined
+  const id = Number(selectedScope.value.slice(5))
+  return Number.isFinite(id) ? id : undefined
+})
 
 const assetTypeLabelMap: Record<AssetType, string> = {
   image: '图片',
@@ -130,6 +147,7 @@ const loadItems = async () => {
       page: query.page,
       page_size: query.page_size,
       type: activeTab.value,
+      team_id: selectedTeamId.value,
       search: query.keyword || undefined
     })
     items.value = res.items || []
@@ -142,6 +160,11 @@ const loadItems = async () => {
 }
 
 const handleTabChange = () => {
+  query.page = 1
+  loadItems()
+}
+
+const handleScopeChange = () => {
   query.page = 1
   loadItems()
 }
@@ -176,6 +199,7 @@ const handleUploadImage = async (event: Event) => {
       name: file.name || uploaded.filename,
       type: 'image',
       category: 'uploaded',
+      team_id: selectedTeamId.value,
       url: uploaded.url,
       local_path: uploaded.local_path,
       file_size: uploaded.size,
@@ -229,7 +253,18 @@ const formatTime = (value?: string) => {
   })
 }
 
-onMounted(loadItems)
+const loadTeams = async () => {
+  try {
+    teamMemberships.value = await teamAPI.listTeams()
+  } catch {
+    teamMemberships.value = []
+  }
+}
+
+onMounted(async () => {
+  await loadTeams()
+  await loadItems()
+})
 </script>
 
 <style scoped>
@@ -282,6 +317,10 @@ onMounted(loadItems)
 
 .asset-actions-bar :deep(.el-input) {
   min-width: 260px;
+}
+
+.scope-select {
+  width: 180px;
 }
 
 .hidden-file-input {
