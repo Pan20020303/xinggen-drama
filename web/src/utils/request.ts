@@ -102,6 +102,13 @@ request.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
+
+    if (config.data instanceof FormData) {
+      const headers = AxiosHeaders.from(config.headers)
+      headers.delete('Content-Type')
+      config.headers = headers
+    }
+
     return config
   },
   (error: AxiosError) => {

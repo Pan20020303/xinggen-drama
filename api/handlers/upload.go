@@ -59,7 +59,7 @@ func (h *UploadHandler) UploadImage(c *gin.Context) {
 	}
 
 	// 上传到本地存储
-	result, err := h.uploadService.UploadCharacterImage(file, header.Filename, contentType)
+	result, err := h.uploadService.UploadFile(file, header.Filename, contentType, "images")
 	if err != nil {
 		h.log.Errorw("Failed to upload image", "error", err)
 		response.InternalError(c, "上传失败")

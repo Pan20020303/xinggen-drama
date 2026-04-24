@@ -16,24 +16,34 @@
           <el-tab-pane label="视频素材" name="video" />
           <el-tab-pane label="音频素材" name="audio" />
         </el-tabs>
-        <div class="asset-search">
+        <div class="asset-actions-bar">
+          <el-button v-if="activeTab === 'image'" type="primary" :icon="Upload" :loading="uploading" @click="openUploadPicker">
+            上传图片
+          </el-button>
           <el-input v-model="query.keyword" placeholder="按名称搜索素材" clearable @change="loadItems" />
+          <input
+            ref="uploadInputRef"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            class="hidden-file-input"
+            @change="handleUploadImage"
+          />
         </div>
       </div>
 
       <div v-loading="loading" class="asset-grid">
         <el-empty v-if="!loading && items.length === 0" description="暂无素材" />
         <article v-for="item in items" v-else :key="item.id" class="asset-card">
-          <div class="asset-preview" @click="openAsset(item.url)">
+          <div class="asset-preview" @click="openAsset(getAssetPreviewUrl(item))">
             <el-image
               v-if="item.type === 'image'"
-              :src="item.url"
+              :src="getAssetPreviewUrl(item)"
               fit="cover"
               class="asset-image"
-              :preview-src-list="[item.url]"
+              :preview-src-list="[getAssetPreviewUrl(item)]"
               preview-teleported
             />
-            <video v-else-if="item.type === 'video'" :src="item.url" class="asset-video" controls preload="metadata" />
+            <video v-else-if="item.type === 'video'" :src="getAssetPreviewUrl(item)" class="asset-video" controls preload="metadata" />
             <div v-else class="asset-audio-placeholder">音频素材</div>
           </div>
           <div class="asset-body">
@@ -56,7 +66,7 @@
               <span>{{ formatTime(item.created_at) }}</span>
             </div>
             <div class="asset-actions">
-              <el-button size="small" @click="openAsset(item.url)">查看</el-button>
+              <el-button size="small" @click="openAsset(getAssetPreviewUrl(item))">查看</el-button>
               <el-button size="small" type="danger" plain @click="deleteItem(item.id)">删除</el-button>
             </div>
           </div>
@@ -80,16 +90,20 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { Star, StarFilled } from '@element-plus/icons-vue'
+import { Star, StarFilled, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { AppHeader } from '@/components/common'
 import { assetAPI } from '@/api/asset'
+import { uploadAPI } from '@/api/upload'
 import type { Asset, AssetType } from '@/types/asset'
+import { getImageUrl, getVideoUrl } from '@/utils/image'
 
 const loading = ref(false)
+const uploading = ref(false)
 const items = ref<Asset[]>([])
 const total = ref(0)
 const activeTab = ref<AssetType>('image')
+const uploadInputRef = ref<HTMLInputElement | null>(null)
 
 const assetTypeLabelMap: Record<AssetType, string> = {
   image: '图片',
@@ -132,8 +146,50 @@ const handleTabChange = () => {
   loadItems()
 }
 
+const getAssetPreviewUrl = (item: Asset) => {
+  if (item.type === 'image') return getImageUrl(item) || item.url
+  if (item.type === 'video') return getVideoUrl(item) || item.url
+  return item.url
+}
+
 const openAsset = (url: string) => {
   window.open(url, '_blank')
+}
+
+const openUploadPicker = () => uploadInputRef.value?.click()
+
+const handleUploadImage = async (event: Event) => {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  if (!file) return
+
+  if (!file.type.startsWith('image/')) {
+    ElMessage.warning('只能上传图片文件')
+    target.value = ''
+    return
+  }
+
+  uploading.value = true
+  try {
+    const uploaded = await uploadAPI.uploadImage(file)
+    await assetAPI.createAsset({
+      name: file.name || uploaded.filename,
+      type: 'image',
+      category: 'uploaded',
+      url: uploaded.url,
+      local_path: uploaded.local_path,
+      file_size: uploaded.size,
+      mime_type: file.type
+    })
+    ElMessage.success('图片已上传到素材库')
+    query.page = 1
+    await loadItems()
+  } catch (error: any) {
+    ElMessage.error(error?.message || '上传图片失败')
+  } finally {
+    uploading.value = false
+    target.value = ''
+  }
 }
 
 const deleteItem = async (id: string) => {
@@ -218,9 +274,18 @@ onMounted(loadItems)
   background: var(--bg-card);
 }
 
-.asset-search {
+.asset-actions-bar {
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+
+.asset-actions-bar :deep(.el-input) {
+  min-width: 260px;
+}
+
+.hidden-file-input {
+  display: none;
 }
 
 .asset-grid {
