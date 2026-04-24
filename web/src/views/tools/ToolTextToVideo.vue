@@ -140,7 +140,7 @@
                   >
                     <img :src="option.reference.previewUrl" :alt="option.reference.name" />
                     <span class="mention-token">{{ option.token }}</span>
-                    <span class="mention-name">{{ option.reference.name }}</span>
+                    <span class="mention-name">对应参考图 {{ option.index + 1 }}</span>
                   </button>
                 </div>
                 <div
@@ -521,6 +521,10 @@ const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspect
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
 const showPromptTemplates = computed(() => generationMode.value === 'text')
+const buildReferenceMentionToken = (reference: ReferenceSource, index: number) => {
+  const name = reference.name.trim().replace(/^@+/, '')
+  return `@${name || `参考图${index + 1}`}`
+}
 const referenceMentionOptions = computed(() =>
   selectedReferences.value
     .map((reference, index) =>
@@ -529,7 +533,7 @@ const referenceMentionOptions = computed(() =>
             index,
             reference,
             label: `参考图${index + 1}`,
-            token: `@参考图${index + 1}`
+            token: buildReferenceMentionToken(reference, index)
           }
         : null
     )
@@ -781,6 +785,19 @@ const insertReferenceMention = (option: ReferenceMentionOption) => {
     nextTextarea.setSelectionRange(nextCursor, nextCursor)
   })
 }
+const buildPromptForGeneration = () => {
+  const prompt = form.prompt.trim()
+  if (generationMode.value !== 'image') return prompt
+
+  const referencedOptions = referenceMentionOptions.value.filter((option) => prompt.includes(option.token))
+  if (referencedOptions.length === 0) return prompt
+
+  const referenceGuide = referencedOptions
+    .map((option) => `${option.token} 对应第 ${option.index + 1} 张参考图（${option.reference.name}）`)
+    .join('；')
+
+  return `参考图引用关系：${referenceGuide}\n${prompt}`
+}
 const formatTime = (value?: string) =>
   value
     ? new Date(value).toLocaleString('zh-CN', {
@@ -1016,7 +1033,7 @@ const handleGenerate = async () => {
   submitting.value = true
   try {
     const payload: GenerateVideoRequest = {
-      prompt: form.prompt.trim(),
+      prompt: buildPromptForGeneration(),
       provider: currentModelConfig.value.provider,
       model: form.model,
       duration: form.duration,
