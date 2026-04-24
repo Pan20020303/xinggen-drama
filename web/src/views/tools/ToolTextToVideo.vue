@@ -63,7 +63,7 @@
                     <div v-else class="reference-slot-placeholder">
                       <el-icon><Plus /></el-icon>
                     </div>
-                    <span v-if="slot" class="reference-slot-tag">参考图 {{ index + 1 }}</span>
+                    <span v-if="slot" class="reference-slot-tag" :title="slot.name">参考图 {{ index + 1 }}</span>
                     <button
                       v-if="slot"
                       type="button"
@@ -114,14 +114,53 @@
                   </el-button>
                 </div>
               </div>
-              <el-input
-                v-model="form.prompt"
-                type="textarea"
-                :rows="7"
-                maxlength="2000"
-                show-word-limit
-                :placeholder="generationMode === 'image' ? '描述希望如何参考已有图片生成视频' : '描述你想生成的视频内容'"
-              />
+              <div class="prompt-reference-editor">
+                <el-input
+                  ref="promptInputRef"
+                  v-model="form.prompt"
+                  type="textarea"
+                  :rows="7"
+                  maxlength="2000"
+                  show-word-limit
+                  :placeholder="generationMode === 'image' ? '描述希望如何参考已有图片生成视频，可输入 @ 选择参考图' : '描述你想生成的视频内容'"
+                  @input="handlePromptInput"
+                  @focus="handlePromptInput"
+                  @blur="scheduleHideReferenceMentionMenu"
+                />
+                <div
+                  v-if="showReferenceMentionMenu && filteredReferenceMentionOptions.length > 0"
+                  class="reference-mention-menu"
+                >
+                  <button
+                    v-for="option in filteredReferenceMentionOptions"
+                    :key="option.token"
+                    type="button"
+                    class="reference-mention-option"
+                    @mousedown.prevent="insertReferenceMention(option)"
+                  >
+                    <img :src="option.reference.previewUrl" :alt="option.reference.name" />
+                    <span class="mention-token">{{ option.token }}</span>
+                    <span class="mention-name">{{ option.reference.name }}</span>
+                  </button>
+                </div>
+                <div
+                  v-if="generationMode === 'image' && referenceMentionOptions.length > 0"
+                  class="reference-mention-hint"
+                >
+                  <span>输入 @ 引用参考图：</span>
+                  <button
+                    v-for="option in referenceMentionOptions"
+                    :key="`chip-${option.token}`"
+                    type="button"
+                    class="reference-mention-chip"
+                    @click="insertReferenceMention(option)"
+                  >
+                    <img :src="option.reference.previewUrl" :alt="option.reference.name" />
+                    <span>{{ option.token }}</span>
+                    <small>{{ option.reference.name }}</small>
+                  </button>
+                </div>
+              </div>
             </el-form-item>
 
             <el-form-item label="模型">
@@ -366,7 +405,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Close, Delete, MagicStick, Plus, Refresh, Star } from '@element-plus/icons-vue'
@@ -404,6 +443,13 @@ type ReferenceSource = VideoReferenceSource & {
   previewUrl: string
 }
 
+type ReferenceMentionOption = {
+  index: number
+  reference: ReferenceSource
+  label: string
+  token: string
+}
+
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
@@ -425,9 +471,13 @@ const showReferenceDialog = ref(false)
 const referenceLibraryLoading = ref(false)
 const bulkDeleting = ref(false)
 const referenceInputRef = ref<HTMLInputElement | null>(null)
+const promptInputRef = ref<{ textarea?: HTMLTextAreaElement } | null>(null)
 const refreshTimer = ref<number | null>(null)
 const selectedReferences = ref<Array<ReferenceSource | null>>([])
 const activeReferenceSlot = ref(0)
+const showReferenceMentionMenu = ref(false)
+const referenceMentionStart = ref(-1)
+const referenceMentionSearch = ref('')
 
 const form = reactive({
   prompt: '',
@@ -471,6 +521,33 @@ const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspect
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
 const showPromptTemplates = computed(() => generationMode.value === 'text')
+const referenceMentionOptions = computed(() =>
+  selectedReferences.value
+    .map((reference, index) =>
+      reference
+        ? {
+            index,
+            reference,
+            label: `参考图${index + 1}`,
+            token: `@参考图${index + 1}`
+          }
+        : null
+    )
+    .filter(
+      (option): option is ReferenceMentionOption => Boolean(option)
+    )
+)
+const filteredReferenceMentionOptions = computed(() => {
+  const keyword = referenceMentionSearch.value.trim().replace(/^@/, '').toLowerCase()
+  if (!keyword) return referenceMentionOptions.value
+  return referenceMentionOptions.value.filter((option) => {
+    return (
+      option.label.toLowerCase().includes(keyword) ||
+      option.token.toLowerCase().includes(keyword) ||
+      option.reference.name.toLowerCase().includes(keyword)
+    )
+  })
+})
 const referenceSupportText = computed(() => {
   const max = currentModelConfig.value.maxReferenceImages
   if (max <= 0) return '当前模型不支持参考图'
@@ -644,6 +721,65 @@ const applyPromptChip = (key: string) => {
 }
 const applyRandomPrompt = () => {
   form.prompt = pickRandomVideoPromptTemplate(VIDEO_PROMPT_TEMPLATES).prompt
+}
+const getPromptTextarea = () => promptInputRef.value?.textarea
+const hideReferenceMentionMenu = () => {
+  showReferenceMentionMenu.value = false
+  referenceMentionStart.value = -1
+  referenceMentionSearch.value = ''
+}
+const handlePromptInput = () => {
+  if (generationMode.value !== 'image') {
+    hideReferenceMentionMenu()
+    return
+  }
+
+  const textarea = getPromptTextarea()
+  const cursor = textarea?.selectionStart ?? form.prompt.length
+  const beforeCursor = form.prompt.slice(0, cursor)
+  const atIndex = beforeCursor.lastIndexOf('@')
+  const mentionText = atIndex >= 0 ? beforeCursor.slice(atIndex + 1) : ''
+  const isTypingMention = atIndex >= 0 && !/[\s，。,.!?！？；;：:、]/.test(mentionText)
+
+  if (!isTypingMention) {
+    hideReferenceMentionMenu()
+    return
+  }
+
+  if (referenceMentionOptions.value.length === 0) {
+    hideReferenceMentionMenu()
+    return
+  }
+
+  referenceMentionStart.value = atIndex
+  referenceMentionSearch.value = mentionText
+  showReferenceMentionMenu.value = true
+}
+const scheduleHideReferenceMentionMenu = () => {
+  window.setTimeout(hideReferenceMentionMenu, 120)
+}
+const insertReferenceMention = (option: ReferenceMentionOption) => {
+  const textarea = getPromptTextarea()
+  const cursor = textarea?.selectionStart ?? form.prompt.length
+  const hasActiveMention = referenceMentionStart.value >= 0 && referenceMentionStart.value <= cursor
+  const replaceStart = hasActiveMention ? referenceMentionStart.value : cursor
+  const replaceEnd = hasActiveMention ? cursor : cursor
+  const prefix = form.prompt.slice(0, replaceStart)
+  const suffix = form.prompt.slice(replaceEnd)
+  const needsLeadingSpace = prefix.length > 0 && !/[\s，。,.!?！？；;：:、]$/.test(prefix)
+  const needsTrailingSpace = suffix.length > 0 && !/^\s/.test(suffix)
+  const insertedText = `${needsLeadingSpace ? ' ' : ''}${option.token}${needsTrailingSpace ? ' ' : ' '}`
+
+  form.prompt = `${prefix}${insertedText}${suffix}`
+  hideReferenceMentionMenu()
+
+  void nextTick(() => {
+    const nextTextarea = getPromptTextarea()
+    if (!nextTextarea) return
+    const nextCursor = prefix.length + insertedText.length
+    nextTextarea.focus()
+    nextTextarea.setSelectionRange(nextCursor, nextCursor)
+  })
 }
 const formatTime = (value?: string) =>
   value
@@ -1146,6 +1282,102 @@ onBeforeUnmount(() => {
 .dice-btn {
   background: var(--el-fill-color-light);
   border-radius: 999px;
+}
+
+.prompt-reference-editor {
+  position: relative;
+  width: 100%;
+}
+
+.reference-mention-menu {
+  z-index: 20;
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: var(--el-box-shadow-light);
+}
+
+.reference-mention-option,
+.reference-mention-chip {
+  border: 1px solid var(--el-border-color-lighter);
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.reference-mention-option {
+  display: grid;
+  grid-template-columns: 34px auto 1fr;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.reference-mention-option:hover,
+.reference-mention-chip:hover {
+  border-color: var(--el-color-primary);
+  box-shadow: 0 8px 20px rgba(64, 158, 255, 0.14);
+  transform: translateY(-1px);
+}
+
+.reference-mention-option img,
+.reference-mention-chip img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.mention-token {
+  color: var(--el-color-primary);
+  font-weight: 700;
+}
+
+.mention-name {
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-mention-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.reference-mention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px 4px 4px;
+  border-radius: 999px;
+  color: var(--text-primary);
+}
+
+.reference-mention-chip small {
+  display: inline-block;
+  max-width: 90px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .form-row.two-columns {
