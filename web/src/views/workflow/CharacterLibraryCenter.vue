@@ -26,16 +26,16 @@
               :value="`team:${membership.team_id}`"
             />
           </el-select>
-          <el-button v-if="activeTab === 'image'" type="primary" :icon="Upload" :loading="uploading" @click="openUploadPicker">
-            上传图片
+          <el-button v-if="activeTab !== 'audio'" type="primary" :icon="Upload" :loading="uploading" @click="openUploadPicker">
+            上传{{ assetTypeLabelMap[activeTab] }}
           </el-button>
           <el-input v-model="query.keyword" placeholder="按名称搜索素材" clearable @change="loadItems" />
           <input
             ref="uploadInputRef"
             type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
+            :accept="uploadAccept"
             class="hidden-file-input"
-            @change="handleUploadImage"
+            @change="handleUploadAsset"
           />
         </div>
       </div>
@@ -76,6 +76,7 @@
             </div>
             <div class="asset-actions">
               <el-button size="small" @click="openAsset(getAssetPreviewUrl(item))">查看</el-button>
+              <el-button size="small" :icon="Edit" @click="openRenameDialog(item)">重命名</el-button>
               <el-button size="small" type="danger" plain @click="deleteItem(item.id)">删除</el-button>
             </div>
           </div>
@@ -93,13 +94,31 @@
           @size-change="loadItems"
         />
       </div>
+
+      <el-dialog v-model="renameDialogVisible" title="重命名素材" width="420px">
+        <el-form label-position="top" @submit.prevent>
+          <el-form-item label="素材名称">
+            <el-input
+              v-model="renameForm.name"
+              maxlength="80"
+              show-word-limit
+              placeholder="请输入素材名称"
+              @keyup.enter="submitRename"
+            />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="renameDialogVisible = false">取消</el-button>
+          <el-button type="primary" :loading="renaming" @click="submitRename">保存</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { Star, StarFilled, Upload } from '@element-plus/icons-vue'
+import { Edit, Star, StarFilled, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { AppHeader } from '@/components/common'
 import { assetAPI } from '@/api/asset'
@@ -110,10 +129,13 @@ import { getImageUrl, getVideoUrl } from '@/utils/image'
 
 const loading = ref(false)
 const uploading = ref(false)
+const renaming = ref(false)
 const items = ref<Asset[]>([])
 const total = ref(0)
 const activeTab = ref<AssetType>('image')
 const uploadInputRef = ref<HTMLInputElement | null>(null)
+const renameDialogVisible = ref(false)
+const editingAsset = ref<Asset | null>(null)
 const selectedScope = ref('personal')
 const teamMemberships = ref<TeamMember[]>([])
 const selectedTeamId = computed(() => {
@@ -138,6 +160,15 @@ const query = reactive({
   page: 1,
   page_size: 12,
   keyword: ''
+})
+
+const renameForm = reactive({
+  name: ''
+})
+
+const uploadAccept = computed(() => {
+  if (activeTab.value === 'video') return 'video/mp4,video/webm,video/quicktime,video/x-msvideo,video/mpeg'
+  return 'image/png,image/jpeg,image/webp,image/gif'
 })
 
 const loadItems = async () => {
@@ -181,23 +212,30 @@ const openAsset = (url: string) => {
 
 const openUploadPicker = () => uploadInputRef.value?.click()
 
-const handleUploadImage = async (event: Event) => {
+const handleUploadAsset = async (event: Event) => {
   const target = event.target as HTMLInputElement
   const file = target.files?.[0]
   if (!file) return
 
-  if (!file.type.startsWith('image/')) {
-    ElMessage.warning('只能上传图片文件')
+  if (activeTab.value === 'audio') {
+    ElMessage.warning('音频素材上传暂未开放')
+    target.value = ''
+    return
+  }
+
+  const expectedPrefix = activeTab.value === 'video' ? 'video/' : 'image/'
+  if (!file.type.startsWith(expectedPrefix)) {
+    ElMessage.warning(`只能上传${assetTypeLabelMap[activeTab.value]}文件`)
     target.value = ''
     return
   }
 
   uploading.value = true
   try {
-    const uploaded = await uploadAPI.uploadImage(file)
+    const uploaded = activeTab.value === 'video' ? await uploadAPI.uploadVideo(file) : await uploadAPI.uploadImage(file)
     await assetAPI.createAsset({
       name: file.name || uploaded.filename,
-      type: 'image',
+      type: activeTab.value,
       category: 'uploaded',
       team_id: selectedTeamId.value,
       url: uploaded.url,
@@ -205,14 +243,43 @@ const handleUploadImage = async (event: Event) => {
       file_size: uploaded.size,
       mime_type: file.type
     })
-    ElMessage.success('图片已上传到素材库')
+    ElMessage.success(`${assetTypeLabelMap[activeTab.value]}已上传到素材库`)
     query.page = 1
     await loadItems()
   } catch (error: any) {
-    ElMessage.error(error?.message || '上传图片失败')
+    ElMessage.error(error?.message || `上传${assetTypeLabelMap[activeTab.value]}失败`)
   } finally {
     uploading.value = false
     target.value = ''
+  }
+}
+
+const openRenameDialog = (item: Asset) => {
+  editingAsset.value = item
+  renameForm.name = item.name
+  renameDialogVisible.value = true
+}
+
+const submitRename = async () => {
+  const asset = editingAsset.value
+  const name = renameForm.name.trim()
+  if (!asset) return
+  if (!name) {
+    ElMessage.warning('请输入素材名称')
+    return
+  }
+
+  renaming.value = true
+  try {
+    const updated = await assetAPI.updateAsset(asset.id, { name })
+    asset.name = updated.name
+    asset.updated_at = updated.updated_at
+    renameDialogVisible.value = false
+    ElMessage.success('素材名称已更新')
+  } catch (error: any) {
+    ElMessage.error(error?.message || '重命名失败')
+  } finally {
+    renaming.value = false
   }
 }
 

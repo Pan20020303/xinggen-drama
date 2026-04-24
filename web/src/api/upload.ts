@@ -56,6 +56,16 @@ export const uploadAPI = {
       size: number
     }>('/upload/image', formData)
   },
+  uploadVideo(file: File) {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request.post<{
+      url: string
+      local_path?: string
+      filename: string
+      size: number
+    }>('/upload/video', formData)
+  },
   uploadFile(file: File) {
     return this.uploadImage(file)
   }

@@ -164,6 +164,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 		upload := secured.Group("/upload")
 		{
 			upload.POST("/image", deps.uploadHandler.UploadImage)
+			upload.POST("/video", deps.uploadHandler.UploadVideo)
 		}
 
 		// 分镜头路由
