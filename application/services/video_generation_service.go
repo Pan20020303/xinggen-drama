@@ -1,4 +1,4 @@
-﻿package services
+package services
 
 import (
 	"encoding/json"
@@ -32,8 +32,8 @@ type VideoGenerationService struct {
 }
 
 const (
-	videoPollMaxAttempts                = 300
-	videoPollInterval                   = 10 * time.Second
+	videoPollMaxAttempts               = 300
+	videoPollInterval                  = 10 * time.Second
 	maxVideoReferenceImageDataURIBytes = 1200 * 1024
 )
 
@@ -83,7 +83,8 @@ type GenerateVideoRequest struct {
 	// 鍗曞浘妯″紡
 	ImageURL       string  `json:"image_url"`
 	ImageLocalPath *string `json:"image_local_path"` // 鍗曞浘妯″紡鐨勬湰鍦拌矾寰?
-	// 棣栧熬甯фā寮?	FirstFrameURL       *string `json:"first_frame_url"`
+	// First and last frame mode.
+	FirstFrameURL       *string `json:"first_frame_url"`
 	FirstFrameLocalPath *string `json:"first_frame_local_path"` // 棣栧抚鏈湴璺緞
 	LastFrameURL        *string `json:"last_frame_url"`
 	LastFrameLocalPath  *string `json:"last_frame_local_path"` // 灏惧抚鏈湴璺緞
@@ -171,7 +172,8 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 		videoGen.BillingRefID = &billingRefID
 	}
 
-	// 鏍规嵁鍙傝€冨浘妯″紡澶勭悊涓嶅悓鐨勫弬鏁?	if request.ReferenceMode != "" {
+	// Apply the requested reference mode if the caller specified one.
+	if request.ReferenceMode != "" {
 		videoGen.ReferenceMode = &request.ReferenceMode
 	}
 
@@ -207,7 +209,8 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 	case "none":
 		// 鏃犲弬鑰冨浘锛岀函鏂囨湰鐢熸垚
 	default:
-		// 鍚戝悗鍏煎锛氬鏋滄病鏈夋寚瀹氭ā寮忥紝鏍规嵁鎻愪緵鐨勫弬鏁拌嚜鍔ㄥ垽鏂?		if request.ImageURL != "" {
+		// Backward compatibility: infer the reference mode from legacy fields.
+		if request.ImageURL != "" {
 			videoGen.ImageURL = &request.ImageURL
 			mode := "single"
 			videoGen.ReferenceMode = &mode
@@ -397,15 +400,15 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 		}
 	}
 
-	// 鏋勫缓瀹屾暣鐨勬彁绀鸿瘝锛氶鏍兼彁绀鸿瘝 + 绾︽潫鎻愮ず璇?+ 鐢ㄦ埛鎻愮ず璇?	prompt := videoGen.Prompt
+	prompt := videoGen.Prompt
 
-	// 2. 娣诲姞瑙嗛绾︽潫鎻愮ず璇?	// 鏍规嵁鍙傝€冨浘妯″紡閫夋嫨瀵瑰簲鐨勭害鏉熸彁绀鸿瘝
+	// Pick the matching constraint prompt for the active reference mode.
 	referenceMode := "single" // 榛樿鍗曞浘妯″紡
 	if videoGen.ReferenceMode != nil {
 		referenceMode = *videoGen.ReferenceMode
 	}
 
-	// 濡傛灉鏄崟鍥炬ā寮忥紝闇€瑕佹鏌ュ浘鐗囨槸鍚︿负鍔ㄤ綔搴忓垪鍥?	if referenceMode == "single" && videoGen.ImageGenID != nil {
+	if referenceMode == "single" && videoGen.ImageGenID != nil {
 		var imageGen models.ImageGeneration
 		if err := s.db.First(&imageGen, *videoGen.ImageGenID).Error; err == nil {
 			// 濡傛灉鍥剧墖鐨刦rame_type鏄痑ction锛屼娇鐢ㄥ姩浣滃簭鍒楃害鏉熸彁绀鸿瘝
@@ -506,7 +509,7 @@ func (s *VideoGenerationService) pollTaskStatus(videoGenID uint, taskID string, 
 		return
 	}
 
-	videoPollMaxAttempts                 = 300
+	for attempt := 0; attempt < videoPollMaxAttempts; attempt++ {
 		// Sleep before each poll attempt to avoid overwhelming the API
 		// First iteration sleeps before the first check (after 0 attempts)
 		time.Sleep(videoPollInterval)
@@ -569,13 +572,13 @@ func (s *VideoGenerationService) pollTaskStatus(videoGenID uint, taskID string, 
 		}
 
 		// Task still in progress - log and continue polling
-	videoPollMaxAttempts                 = 300
+		s.log.Infow("Video generation still processing", "id", videoGenID, "task_id", taskID, "attempt", attempt+1)
 	}
 
 	// CRITICAL FIX: Handle polling timeout gracefully
 	// After maxAttempts (50 minutes), mark task as failed if still not completed
 	// This prevents indefinite polling and resource waste
-	videoPollMaxAttempts                 = 300
+	s.updateVideoGenError(videoGenID, "video generation timeout")
 }
 
 func (s *VideoGenerationService) ProcessVideoPollStatus(payload VideoPollStatusJobPayload) {
@@ -646,8 +649,8 @@ func (s *VideoGenerationService) ProcessVideoPollStatus(payload VideoPollStatusJ
 }
 
 func (s *VideoGenerationService) requeueVideoPoll(payload VideoPollStatusJobPayload) {
-	videoPollMaxAttempts                 = 300
-	videoPollMaxAttempts                 = 300
+	if payload.Attempt+1 >= videoPollMaxAttempts {
+		s.updateVideoGenError(payload.VideoGenerationID, "video generation timeout")
 		return
 	}
 
@@ -714,12 +717,12 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 					"id", videoGenID,
 					"provided", *duration,
 					"probed", durationInt)
-				// 浣跨敤鎺㈡祴鍒扮殑鏃堕暱锛堟洿鍑嗙‘锛?				duration = &durationInt
+				duration = &durationInt
 			}
 		}
 	}
 
-	// 涓嬭浇棣栧抚鍥剧墖鍒版湰鍦板瓨鍌紙浠呯敤浜庣紦瀛橈紝涓嶆洿鏂版暟鎹簱锛?	if firstFrameURL != nil && *firstFrameURL != "" && s.localStorage != nil {
+	if firstFrameURL != nil && *firstFrameURL != "" && s.localStorage != nil {
 		_, err := s.localStorage.DownloadFromURL(*firstFrameURL, "video_frames")
 		if err != nil {
 			s.log.Warnw("Failed to download first frame to local storage",
@@ -733,12 +736,12 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 		}
 	}
 
-	// 鏁版嵁搴撲腑淇濆瓨鍘熷URL鍜屾湰鍦拌矾寰?	updates := map[string]interface{}{
+	updates := map[string]interface{}{
 		"status":     models.VideoStatusCompleted,
 		"video_url":  videoURL,
 		"local_path": localVideoPath,
 	}
-	// 鍙湁褰?duration 澶т簬 0 鏃舵墠淇濆瓨锛岄伩鍏嶄繚瀛樻棤鏁堢殑 0 鍊?	if duration != nil && *duration > 0 {
+	if duration != nil && *duration > 0 {
 		updates["duration"] = *duration
 	}
 	if width != nil {
@@ -763,7 +766,7 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 			storyboardUpdates := map[string]interface{}{
 				"video_url": videoURL,
 			}
-			// 鍙湁褰?duration 澶т簬 0 鏃舵墠鏇存柊锛岄伩鍏嶇敤鏃犳晥鐨?0 鍊艰鐩?			if duration != nil && *duration > 0 {
+			if duration != nil && *duration > 0 {
 				storyboardUpdates["duration"] = *duration
 			}
 			if err := s.db.Model(&models.Storyboard{}).Where("id = ?", *videoGen.StoryboardID).Updates(storyboardUpdates).Error; err != nil {
@@ -820,7 +823,7 @@ func (s *VideoGenerationService) getVideoClient(userID uint, provider string, mo
 		}
 	}
 
-	// 浣跨敤閰嶇疆涓殑淇℃伅鍒涘缓瀹㈡埛绔?	baseURL := config.BaseURL
+	baseURL := config.BaseURL
 	apiKey := config.APIKey
 	model := modelName
 	if model == "" && len(config.Model) > 0 {
@@ -957,7 +960,7 @@ func (s *VideoGenerationService) GenerateVideoFromImage(userID uint, imageGenID 
 		return nil, fmt.Errorf("image is not ready")
 	}
 
-	// 鑾峰彇鍏宠仈鐨凷toryboard浠ヨ幏鍙栨椂闀?	var duration *int
+	var duration *int
 	if imageGen.StoryboardID != nil {
 		var storyboard models.Storyboard
 		if err := s.db.Where("id = ?", *imageGen.StoryboardID).First(&storyboard).Error; err == nil {
