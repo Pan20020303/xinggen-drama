@@ -368,6 +368,7 @@
                 <div class="media-card-footer">
                   <span class="media-meta">{{ formatTime(video.created_at) }}</span>
                   <div class="media-inline-actions">
+                    <el-button size="small" @click="openVideoDetail(video)">详情</el-button>
                     <el-button v-if="isAssetVideo(video)" size="small" circle @click="toggleFavorite(video as Asset)">
                       <el-icon><Star /></el-icon>
                     </el-button>
@@ -418,6 +419,52 @@
           <img :src="getImageUrl(asset)" @error="markAssetImageBroken(asset)" />
           <span>{{ asset.name }}</span>
         </button>
+      </div>
+    </el-dialog>
+
+    <el-dialog v-model="showVideoDetailDialog" title="视频生成详情" width="760px">
+      <div v-if="selectedVideoDetail" class="video-detail-panel">
+        <video
+          v-if="hasVideo(selectedVideoDetail)"
+          :src="getVideoUrl(selectedVideoDetail)"
+          class="video-detail-preview"
+          controls
+          preload="metadata"
+        />
+        <div class="video-detail-section">
+          <h3>基础信息</h3>
+          <div class="video-detail-grid">
+            <span>状态：{{ resolveVideoStatus(selectedVideoDetail) }}</span>
+            <span>模型：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.model || '-' : '素材视频' }}</span>
+            <span>供应商：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.provider || '-' : '-' }}</span>
+            <span>比例：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.aspect_ratio || '-' : '-' }}</span>
+            <span>清晰度：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.resolution || '-' : '-' }}</span>
+            <span>时长：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.duration || '-' : '-' }} 秒</span>
+            <span>创建时间：{{ formatTime(selectedVideoDetail.created_at) }}</span>
+            <span v-if="isGeneratedVideo(selectedVideoDetail)">完成时间：{{ formatTime(selectedVideoDetail.completed_at) || '-' }}</span>
+          </div>
+        </div>
+        <div v-if="isGeneratedVideo(selectedVideoDetail)" class="video-detail-section">
+          <h3>生成提示词</h3>
+          <pre class="video-detail-prompt">{{ selectedVideoDetail.prompt }}</pre>
+        </div>
+        <div v-if="isGeneratedVideo(selectedVideoDetail)" class="video-detail-section">
+          <h3>参考图</h3>
+          <div v-if="resolveVideoReferenceItems(selectedVideoDetail).length > 0" class="video-reference-grid">
+            <button
+              v-for="reference in resolveVideoReferenceItems(selectedVideoDetail)"
+              :key="reference.key"
+              type="button"
+              class="video-reference-item"
+              @click="openImagePreview(reference.url)"
+            >
+              <img :src="reference.url" />
+              <span>{{ reference.label }}</span>
+              <small v-if="reference.alias">{{ reference.alias }}</small>
+            </button>
+          </div>
+          <el-empty v-else description="暂无参考图信息" />
+        </div>
       </div>
     </el-dialog>
   </div>
@@ -500,6 +547,8 @@ const activeReferenceSlot = ref(0)
 const showReferenceMentionMenu = ref(false)
 const referenceMentionStart = ref(-1)
 const referenceMentionSearch = ref('')
+const showVideoDetailDialog = ref(false)
+const selectedVideoDetail = ref<Asset | VideoGeneration | null>(null)
 
 const form = reactive({
   prompt: '',
@@ -879,6 +928,67 @@ const isFailedGeneratedVideo = (item: Asset | VideoGeneration): item is VideoGen
   isGeneratedVideo(item) && item.status === 'failed'
 const resolveVideoError = (item: Asset | VideoGeneration) =>
   isGeneratedVideo(item) ? item.error_msg?.trim() || '视频生成失败，请检查模型配置后重试' : ''
+const parseJsonArray = <T,>(value?: string): T[] => {
+  if (!value) return []
+  try {
+    const parsed = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+const resolveVideoReferenceItems = (video: VideoGeneration) => {
+  const referenceMap = parseJsonArray<{
+    alias?: string
+    image_key?: string
+    name?: string
+    url?: string
+    local_path?: string
+  }>(video.reference_map)
+  const mapped = referenceMap
+    .map((item, index) => {
+      const url = fixImageUrl(item.local_path || item.url || '')
+      return url
+        ? {
+            key: `map-${index}-${url}`,
+            url,
+            label: item.image_key || `image_${index + 1}`,
+            alias: item.alias || item.name
+          }
+        : null
+    })
+    .filter((item): item is { key: string; url: string; label: string; alias?: string } => Boolean(item))
+  if (mapped.length > 0) return mapped
+
+  const urls = parseJsonArray<string>(video.reference_image_urls)
+  if (urls.length > 0) {
+    return urls
+      .map((url, index) => {
+        const fixedUrl = fixImageUrl(url)
+        return fixedUrl
+          ? {
+              key: `url-${index}-${fixedUrl}`,
+              url: fixedUrl,
+              label: `image_${index + 1}`
+            }
+          : null
+      })
+      .filter((item): item is { key: string; url: string; label: string } => Boolean(item))
+  }
+
+  const singleUrl = fixImageUrl(video.image_url || video.first_frame_url || '')
+  return singleUrl
+    ? [{
+        key: `single-${singleUrl}`,
+        url: singleUrl,
+        label: video.reference_mode === 'first_last' ? '首帧参考图' : '参考图'
+      }]
+    : []
+}
+const openVideoDetail = (video: Asset | VideoGeneration) => {
+  selectedVideoDetail.value = video
+  showVideoDetailDialog.value = true
+}
 const markAssetImageBroken = (asset: Asset) => {
   brokenAssetImageIds.value = addToSet(brokenAssetImageIds.value, String(asset.id))
   materialImageAssets.value = materialImageAssets.value.filter(isValidImageAsset)
@@ -1525,6 +1635,82 @@ onBeforeUnmount(() => {
 
 .history-panel {
   min-height: 640px;
+}
+
+.video-detail-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.video-detail-preview {
+  width: 100%;
+  max-height: 360px;
+  border-radius: 16px;
+  background: #000;
+}
+
+.video-detail-section h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.video-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.video-detail-prompt {
+  max-height: 220px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: var(--el-fill-color-lighter);
+  color: var(--text-primary);
+  font-family: inherit;
+  line-height: 1.6;
+}
+
+.video-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.video-reference-item {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+
+.video-reference-item img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.video-reference-item span {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.video-reference-item small {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .shared-grid {

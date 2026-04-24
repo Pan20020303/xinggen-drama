@@ -36,17 +36,18 @@ type VideoGeneration struct {
 	FirstFrameURL      *string `gorm:"type:varchar(1000)" json:"first_frame_url,omitempty"`
 	LastFrameURL       *string `gorm:"type:varchar(1000)" json:"last_frame_url,omitempty"`
 	ReferenceImageURLs *string `gorm:"type:text" json:"reference_image_urls,omitempty"` // JSON数组存储多张参考图
+	ReferenceMap       *string `gorm:"type:text" json:"reference_map,omitempty"`        // JSON数组存储提示词引用和参考图的绑定关系
 
-	Duration     *int    `json:"duration,omitempty"`
-	FPS          *int    `json:"fps,omitempty"`
-	Resolution   *string `gorm:"type:varchar(50)" json:"resolution,omitempty"`
-	AspectRatio  *string `gorm:"type:varchar(20)" json:"aspect_ratio,omitempty"`
-	Style        *string `gorm:"type:varchar(100)" json:"style,omitempty"`
-	MotionLevel  *int    `json:"motion_level,omitempty"`
-	CameraMotion *string `gorm:"type:varchar(100)" json:"camera_motion,omitempty"`
-	Seed         *int64  `json:"seed,omitempty"`
-	GenerateAudio *bool  `json:"generate_audio,omitempty"`
-	Watermark     *bool  `json:"watermark,omitempty"`
+	Duration      *int    `json:"duration,omitempty"`
+	FPS           *int    `json:"fps,omitempty"`
+	Resolution    *string `gorm:"type:varchar(50)" json:"resolution,omitempty"`
+	AspectRatio   *string `gorm:"type:varchar(20)" json:"aspect_ratio,omitempty"`
+	Style         *string `gorm:"type:varchar(100)" json:"style,omitempty"`
+	MotionLevel   *int    `json:"motion_level,omitempty"`
+	CameraMotion  *string `gorm:"type:varchar(100)" json:"camera_motion,omitempty"`
+	Seed          *int64  `json:"seed,omitempty"`
+	GenerateAudio *bool   `json:"generate_audio,omitempty"`
+	Watermark     *bool   `json:"watermark,omitempty"`
 
 	VideoURL  *string `gorm:"type:varchar(1000)" json:"video_url,omitempty"`
 	MinioURL  *string `gorm:"type:varchar(1000)" json:"minio_url,omitempty"`

@@ -91,6 +91,7 @@ type GenerateVideoRequest struct {
 
 	// 澶氬浘妯″紡
 	ReferenceImageURLs []string `json:"reference_image_urls"`
+	ReferenceMap       any      `json:"reference_map"`
 
 	Prompt        string  `json:"prompt" binding:"required,min=5,max=2000"`
 	Provider      string  `json:"provider"`
@@ -175,6 +176,12 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 	// Apply the requested reference mode if the caller specified one.
 	if request.ReferenceMode != "" {
 		videoGen.ReferenceMode = &request.ReferenceMode
+	}
+	if request.ReferenceMap != nil {
+		if referenceMapJSON, err := json.Marshal(request.ReferenceMap); err == nil {
+			referenceMapStr := string(referenceMapJSON)
+			videoGen.ReferenceMap = &referenceMapStr
+		}
 	}
 
 	switch request.ReferenceMode {

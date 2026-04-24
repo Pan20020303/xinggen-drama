@@ -11,6 +11,10 @@ export interface VideoGeneration {
   model?: string
   image_url?: string
   first_frame_url?: string
+  last_frame_url?: string
+  reference_mode?: string
+  reference_image_urls?: string
+  reference_map?: string
   duration?: number
   fps?: number
   resolution?: string
