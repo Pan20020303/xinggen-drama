@@ -455,20 +455,55 @@
       </div>
     </div>
 
-    <el-dialog v-model="showReferenceDialog" :title="isCurrentModelReferenceToVideo ? '从素材库选择参考素材' : '从素材库选择图片素材'" width="720px">
+    <el-dialog v-model="showReferenceDialog" :title="isCurrentModelReferenceToVideo ? '从素材库选择参考素材' : '从素材库选择图片素材'" width="780px">
+      <div class="reference-library-toolbar">
+        <el-radio-group v-model="referenceLibraryScope" size="small" @change="handleReferenceScopeChange">
+          <el-radio-button label="mine">我的素材</el-radio-button>
+          <el-radio-button label="team">团队素材</el-radio-button>
+        </el-radio-group>
+        <el-select
+          v-if="referenceLibraryScope === 'team'"
+          v-model="selectedReferenceTeamId"
+          size="small"
+          class="reference-team-select"
+          placeholder="选择团队"
+          @change="loadReferenceAssets"
+        >
+          <el-option
+            v-for="member in teamMemberships"
+            :key="member.team_id"
+            :label="member.team?.name || `团队 ${member.team_id}`"
+            :value="member.team_id"
+          />
+        </el-select>
+        <span class="reference-selected-count">已选 {{ selectedReferenceAssetIds.length }}/{{ remainingReferenceSlots }}</span>
+      </div>
       <div class="reference-library-grid" v-loading="referenceLibraryLoading">
         <button
           v-for="asset in materialImageAssets"
           :key="asset.id"
           type="button"
           class="reference-library-item"
-          @click="selectReferenceAsset(asset)"
+          :class="{ 'is-selected': isReferenceAssetSelected(asset) }"
+          @click="toggleReferenceAssetSelection(asset)"
         >
           <video v-if="asset.type === 'video'" :src="getVideoUrl(asset)" muted preload="metadata" />
           <img v-else :src="getImageUrl(asset)" @error="markAssetImageBroken(asset)" />
+          <span class="reference-checkmark">
+            <el-icon><Check /></el-icon>
+          </span>
           <span>{{ asset.name }}</span>
+          <small>{{ asset.team_id ? '团队素材' : '我的素材' }}</small>
         </button>
       </div>
+      <template #footer>
+        <div class="reference-dialog-footer">
+          <el-button @click="showReferenceDialog = false">取消</el-button>
+          <el-button type="primary" :disabled="selectedReferenceAssetIds.length === 0" @click="confirmReferenceAssetSelection">
+            添加已选
+          </el-button>
+        </div>
+      </template>
     </el-dialog>
 
     <el-drawer
@@ -617,11 +652,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElImageViewer, ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Close, Delete, MagicStick, Plus, Refresh, Search, Star } from '@element-plus/icons-vue'
+import { ArrowLeft, Check, Close, Delete, MagicStick, Plus, Refresh, Search, Star } from '@element-plus/icons-vue'
 import { AppHeader } from '@/components/common'
 import { useAuthStore } from '@/stores/auth'
 import { usePricingStore } from '@/stores/pricing'
 import { assetAPI } from '@/api/asset'
+import { teamAPI, type TeamMember } from '@/api/team'
 import { imageAPI } from '@/api/image'
 import { uploadAPI } from '@/api/upload'
 import { videoAPI } from '@/api/video'
@@ -682,6 +718,10 @@ const historyLoading = ref(false)
 const uploadingReference = ref(false)
 const showReferenceDialog = ref(false)
 const referenceLibraryLoading = ref(false)
+const referenceLibraryScope = ref<'mine' | 'team'>('mine')
+const teamMemberships = ref<TeamMember[]>([])
+const selectedReferenceTeamId = ref<number | null>(null)
+const selectedReferenceAssetIds = ref<string[]>([])
 const bulkDeleting = ref(false)
 const referenceInputRef = ref<HTMLInputElement | null>(null)
 const promptInputRef = ref<{ textarea?: HTMLTextAreaElement } | null>(null)
@@ -743,6 +783,7 @@ const referenceUploadAccept = computed(() =>
 const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspectRatioOptions)
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
+const remainingReferenceSlots = computed(() => Math.max(currentModelConfig.value.maxReferenceImages - filledReferenceCount.value, 0))
 const showPromptTemplates = computed(() => generationMode.value === 'text')
 const availableModelProviders = computed(() =>
   Array.from(new Set(availableVideoModels.value.map((model) => model.provider).filter(Boolean))).sort()
@@ -1308,12 +1349,15 @@ const loadMaterialAssets = async () => {
 const loadReferenceAssets = async () => {
   referenceLibraryLoading.value = true
   try {
-    const { items: imageItems } = await assetAPI.listAssets({ type: 'image', page: 1, page_size: 60 })
+    const sourceParams = referenceLibraryScope.value === 'team' && selectedReferenceTeamId.value
+      ? { team_id: selectedReferenceTeamId.value }
+      : {}
+    const { items: imageItems } = await assetAPI.listAssets({ ...sourceParams, type: 'image', page: 1, page_size: 60 })
     if (!isCurrentModelReferenceToVideo.value) {
       materialImageAssets.value = imageItems.filter(isValidImageAsset)
       return
     }
-    const { items: videoItems } = await assetAPI.listAssets({ type: 'video', page: 1, page_size: 60 })
+    const { items: videoItems } = await assetAPI.listAssets({ ...sourceParams, type: 'video', page: 1, page_size: 60 })
     materialImageAssets.value = [
       ...imageItems.filter(isValidImageAsset),
       ...videoItems.filter((item) => item.type === 'video' && hasVideo(item))
@@ -1323,6 +1367,25 @@ const loadReferenceAssets = async () => {
   } finally {
     referenceLibraryLoading.value = false
   }
+}
+
+const loadTeamMembershipsForReferenceLibrary = async () => {
+  try {
+    teamMemberships.value = await teamAPI.listTeams()
+    if (!selectedReferenceTeamId.value && teamMemberships.value.length > 0) {
+      selectedReferenceTeamId.value = teamMemberships.value[0].team_id
+    }
+  } catch {
+    teamMemberships.value = []
+  }
+}
+
+const handleReferenceScopeChange = async () => {
+  selectedReferenceAssetIds.value = []
+  if (referenceLibraryScope.value === 'team') {
+    await loadTeamMembershipsForReferenceLibrary()
+  }
+  await loadReferenceAssets()
 }
 
 const loadToolboxImages = async () => {
@@ -1457,6 +1520,30 @@ const useVideoAsReference = (video: Asset | VideoGeneration) => {
 }
 const selectReferenceAsset = (asset: Asset) => {
   useAssetAsReference(asset)
+  showReferenceDialog.value = false
+}
+
+const isReferenceAssetSelected = (asset: Asset) => selectedReferenceAssetIds.value.includes(String(asset.id))
+
+const toggleReferenceAssetSelection = (asset: Asset) => {
+  const assetId = String(asset.id)
+  if (isReferenceAssetSelected(asset)) {
+    selectedReferenceAssetIds.value = selectedReferenceAssetIds.value.filter((id) => id !== assetId)
+    return
+  }
+  if (selectedReferenceAssetIds.value.length >= remainingReferenceSlots.value) {
+    ElMessage.warning(`当前还可选择 ${remainingReferenceSlots.value} 个参考素材`)
+    return
+  }
+  selectedReferenceAssetIds.value = [...selectedReferenceAssetIds.value, assetId]
+}
+
+const confirmReferenceAssetSelection = () => {
+  const selectedAssets = selectedReferenceAssetIds.value
+    .map((id) => materialImageAssets.value.find((asset) => String(asset.id) === id))
+    .filter((asset): asset is Asset => Boolean(asset))
+  selectedAssets.forEach((asset) => useAssetAsReference(asset))
+  selectedReferenceAssetIds.value = []
   showReferenceDialog.value = false
 }
 
@@ -1628,7 +1715,8 @@ watch([activeMediaTab, onlyFavorites, onlyProcessing], () => {
 
 watch(showReferenceDialog, (visible) => {
   if (visible) {
-    void loadReferenceAssets()
+    selectedReferenceAssetIds.value = []
+    void handleReferenceScopeChange()
   }
 })
 
@@ -2639,7 +2727,30 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
+.reference-library-toolbar,
+.reference-dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reference-library-toolbar {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.reference-team-select {
+  width: 180px;
+  margin-right: auto;
+}
+
+.reference-selected-count {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .reference-library-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2651,10 +2762,45 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.reference-library-item.is-selected {
+  border-color: var(--el-color-primary);
+  box-shadow: 0 0 0 2px rgba(64, 158, 255, 0.16);
+}
+
 .reference-library-item img,
 .reference-library-item video {
   aspect-ratio: 1;
   border-radius: 12px;
+}
+
+.reference-library-item small {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.reference-checkmark {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.42);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.reference-library-item.is-selected .reference-checkmark {
+  background: var(--el-color-primary);
+  opacity: 1;
+}
+
+.reference-dialog-footer {
+  justify-content: flex-end;
 }
 
 @media (max-width: 1200px) {
