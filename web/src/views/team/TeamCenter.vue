@@ -149,6 +149,87 @@
               </div>
             </el-tab-pane>
 
+            <el-tab-pane label="数据看板" name="dashboard">
+              <div class="dashboard-panel">
+                <div class="dashboard-summary">
+                  <div class="dashboard-metric">
+                    <span>预估消费</span>
+                    <strong>{{ formatCurrency(dashboardSummary.estimatedCost) }}</strong>
+                    <small>按每百万 Token 单价估算</small>
+                  </div>
+                  <div class="dashboard-metric">
+                    <span>本月 Token</span>
+                    <strong>{{ formatNumber(dashboardSummary.tokens) }}</strong>
+                    <small>{{ dashboardSummary.pricedModelCount }} 个模型已配置单价</small>
+                  </div>
+                  <div class="dashboard-metric">
+                    <span>本月调用</span>
+                    <strong>{{ formatNumber(dashboardSummary.calls) }}</strong>
+                    <small>来自团队真实调用记录</small>
+                  </div>
+                  <div class="dashboard-metric">
+                    <span>最高消耗模型</span>
+                    <strong>{{ dashboardSummary.topModel || '暂无' }}</strong>
+                    <small>{{ formatCurrency(dashboardSummary.topModelCost) }}</small>
+                  </div>
+                </div>
+
+                <div class="dashboard-grid">
+                  <section class="chart-card wide">
+                    <div class="chart-title">
+                      <strong>模型 Token 消耗</strong>
+                      <span>按本月交易记录聚合</span>
+                    </div>
+                    <div ref="tokenChartRef" class="chart-box"></div>
+                  </section>
+                  <section class="chart-card">
+                    <div class="chart-title">
+                      <strong>模型消费金额</strong>
+                      <span>Token × 每百万单价</span>
+                    </div>
+                    <div ref="costChartRef" class="chart-box"></div>
+                  </section>
+                  <section class="chart-card">
+                    <div class="chart-title">
+                      <strong>成员消费排行</strong>
+                      <span>按成员模型消耗汇总</span>
+                    </div>
+                    <div ref="memberCostChartRef" class="chart-box"></div>
+                  </section>
+                </div>
+
+                <el-table :data="modelCostRows" class="cost-table" empty-text="暂无可统计的模型消耗">
+                  <el-table-column label="模型" min-width="220">
+                    <template #default="{ row }">
+                      <div class="model-cell">
+                        <strong>{{ row.model }}</strong>
+                        <span>{{ resourceLabel(row.service_type) }}</span>
+                      </div>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="调用" width="90">
+                    <template #default="{ row }">{{ formatNumber(row.calls) }}</template>
+                  </el-table-column>
+                  <el-table-column label="Token" width="130">
+                    <template #default="{ row }">{{ formatNumber(row.tokens) }}</template>
+                  </el-table-column>
+                  <el-table-column label="每百万 Token 单价" width="170">
+                    <template #default="{ row }">
+                      <span :class="{ 'muted-price': row.price_per_million === 0 }">
+                        {{ row.price_per_million > 0 ? formatCurrency(row.price_per_million) : '待配置' }}
+                      </span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="预估消费" width="130">
+                    <template #default="{ row }">{{ formatCurrency(row.estimated_cost) }}</template>
+                  </el-table-column>
+                  <el-table-column label="积分" width="90">
+                    <template #default="{ row }">{{ formatNumber(row.credits) }}</template>
+                  </el-table-column>
+                </el-table>
+              </div>
+            </el-tab-pane>
+
             <el-tab-pane label="调用记录" name="usage">
               <div class="usage-toolbar">
                 <el-select v-model="usageFilters.member_id" clearable placeholder="全部成员" style="width: 220px" @change="loadUsageLogs">
@@ -286,9 +367,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import * as echarts from 'echarts'
 import {
   teamAPI,
   type Team,
@@ -312,6 +394,9 @@ const joining = ref(false)
 const createDialogVisible = ref(false)
 const assetDrawerVisible = ref(false)
 const activeTab = ref('members')
+const tokenChartRef = ref<HTMLElement>()
+const costChartRef = ref<HTMLElement>()
+const memberCostChartRef = ref<HTMLElement>()
 const memberships = ref<TeamMember[]>([])
 const members = ref<TeamMember[]>([])
 const memberAnalytics = ref<TeamMemberAnalytics[]>([])
@@ -332,6 +417,22 @@ const usageFilters = reactive<{ member_id?: number; service_type?: string }>({})
 const memberPagination = reactive({ page: 1, page_size: 10 })
 const usagePagination = reactive({ page: 1, page_size: 20, total: 0 })
 const LAN_INVITE_HOST = '192.168.110.246'
+const MODEL_TOKEN_PRICES_CNY_PER_MILLION: Record<string, number> = {
+  'wan2.7-r2v': 120,
+  'wan2.7-i2v': 120,
+  'wan2.7': 120,
+  'doubao-seedance-1-5-pro-251215': 80,
+  'seedance1.5pro': 80,
+  'seedance-1.5-pro': 80,
+  'ant-2-video-2-video': 60,
+  'ant-2-fast-text-2-video': 50,
+  'ant-2-text-2-video': 50,
+  'gemini-2.5-flash-image': 30,
+  'gemini-3-pro-image-preview': 60
+}
+let tokenChart: echarts.ECharts | undefined
+let costChart: echarts.ECharts | undefined
+let memberCostChart: echarts.ECharts | undefined
 const canSubmitCreateTeam = computed(() => createForm.name.trim().length > 0 && !creating.value)
 const assetDrawerTitle = computed(() => {
   const email = selectedAssetMember.value?.member.user?.email || '成员'
@@ -347,8 +448,92 @@ const pagedMemberAnalytics = computed(() => {
   const start = (memberPagination.page - 1) * memberPagination.page_size
   return memberAnalytics.value.slice(start, start + memberPagination.page_size)
 })
+const modelCostRows = computed(() => {
+  const byKey = new Map<string, ModelCostRow>()
+  memberAnalytics.value.forEach((member) => {
+    ;(member.model_usage || []).forEach((usage) => {
+      const model = usage.model || 'unknown'
+      const serviceType = usage.service_type || 'unknown'
+      const key = `${serviceType}::${model}`
+      const existing = byKey.get(key) || {
+        service_type: serviceType,
+        model,
+        calls: 0,
+        tokens: 0,
+        credits: 0,
+        price_per_million: modelTokenPrice(model),
+        estimated_cost: 0
+      }
+      existing.calls += usage.calls || 0
+      existing.tokens += usage.tokens || 0
+      existing.credits += usage.credits || 0
+      existing.estimated_cost = estimateTokenCost(existing.tokens, existing.price_per_million)
+      byKey.set(key, existing)
+    })
+  })
+  return Array.from(byKey.values()).sort((a, b) => b.estimated_cost - a.estimated_cost || b.tokens - a.tokens)
+})
+const memberCostRows = computed(() => {
+  return memberAnalytics.value
+    .map((item) => {
+      const estimatedCost = (item.model_usage || []).reduce((sum, usage) => {
+        return sum + estimateTokenCost(usage.tokens || 0, modelTokenPrice(usage.model || 'unknown'))
+      }, 0)
+      return {
+        name: item.member.user?.email || `用户 #${item.member.user_id}`,
+        estimated_cost: estimatedCost,
+        tokens: item.month_tokens || 0
+      }
+    })
+    .sort((a, b) => b.estimated_cost - a.estimated_cost || b.tokens - a.tokens)
+})
+const dashboardSummary = computed(() => {
+  const estimatedCost = modelCostRows.value.reduce((sum, row) => sum + row.estimated_cost, 0)
+  const tokens = modelCostRows.value.reduce((sum, row) => sum + row.tokens, 0)
+  const calls = modelCostRows.value.reduce((sum, row) => sum + row.calls, 0)
+  const pricedModelCount = modelCostRows.value.filter((row) => row.price_per_million > 0).length
+  const topModel = modelCostRows.value[0]
+  return {
+    estimatedCost,
+    tokens,
+    calls,
+    pricedModelCount,
+    topModel: topModel?.model || '',
+    topModelCost: topModel?.estimated_cost || 0
+  }
+})
 
-onMounted(loadTeams)
+interface ModelCostRow {
+  service_type: string
+  model: string
+  calls: number
+  tokens: number
+  credits: number
+  price_per_million: number
+  estimated_cost: number
+}
+
+onMounted(() => {
+  loadTeams()
+  window.addEventListener('resize', resizeDashboardCharts)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', resizeDashboardCharts)
+  disposeDashboardCharts()
+})
+
+watch(activeTab, (tab) => {
+  if (tab === 'dashboard') {
+    renderDashboardCharts()
+  }
+})
+
+watch(modelCostRows, () => {
+  if (activeTab.value === 'dashboard') {
+    renderDashboardCharts()
+  }
+})
 
 async function loadTeams() {
   loading.value = true
@@ -555,9 +740,89 @@ function formatNumber(value?: number | null) {
   return Number(value || 0).toLocaleString()
 }
 
+function formatCurrency(value?: number | null) {
+  return `¥${Number(value || 0).toFixed(2)}`
+}
+
 function formatDate(value?: string) {
   if (!value) return '暂无'
   return new Date(value).toLocaleString()
+}
+
+function modelTokenPrice(model: string) {
+  const normalized = model.toLowerCase()
+  const exact = MODEL_TOKEN_PRICES_CNY_PER_MILLION[normalized]
+  if (exact !== undefined) return exact
+  const matched = Object.entries(MODEL_TOKEN_PRICES_CNY_PER_MILLION).find(([key]) => normalized.includes(key))
+  return matched?.[1] || 0
+}
+
+function estimateTokenCost(tokens: number, pricePerMillion: number) {
+  return (Number(tokens || 0) / 1_000_000) * Number(pricePerMillion || 0)
+}
+
+async function renderDashboardCharts() {
+  await nextTick()
+  if (!tokenChartRef.value || !costChartRef.value || !memberCostChartRef.value) return
+  tokenChart = tokenChart || echarts.init(tokenChartRef.value)
+  costChart = costChart || echarts.init(costChartRef.value)
+  memberCostChart = memberCostChart || echarts.init(memberCostChartRef.value)
+
+  const modelNames = modelCostRows.value.map((row) => row.model)
+  const tokenValues = modelCostRows.value.map((row) => row.tokens)
+  const costValues = modelCostRows.value.map((row) => Number(row.estimated_cost.toFixed(4)))
+  const memberNames = memberCostRows.value.map((row) => row.name)
+  const memberCosts = memberCostRows.value.map((row) => Number(row.estimated_cost.toFixed(4)))
+
+  tokenChart.setOption({
+    color: ['#0ea5e9'],
+    grid: { left: 56, right: 24, top: 24, bottom: 64 },
+    tooltip: { trigger: 'axis', valueFormatter: (value: number) => `${formatNumber(value)} Token` },
+    xAxis: { type: 'category', data: modelNames, axisLabel: { rotate: 28, color: '#64748b' } },
+    yAxis: { type: 'value', axisLabel: { color: '#64748b' }, splitLine: { lineStyle: { color: '#e2e8f0' } } },
+    series: [{ name: 'Token', type: 'bar', data: tokenValues, barMaxWidth: 34, borderRadius: [8, 8, 0, 0] }]
+  })
+
+  costChart.setOption({
+    color: ['#0ea5e9', '#22c55e', '#f97316', '#8b5cf6', '#ef4444', '#14b8a6'],
+    tooltip: { trigger: 'item', formatter: ({ name, value }: any) => `${name}<br/>${formatCurrency(value)}` },
+    legend: { bottom: 0, type: 'scroll', textStyle: { color: '#64748b' } },
+    series: [
+      {
+        name: '预估消费',
+        type: 'pie',
+        radius: ['45%', '70%'],
+        center: ['50%', '44%'],
+        data: modelNames.map((name, index) => ({ name, value: costValues[index] })),
+        label: { formatter: '{b}', color: '#334155' }
+      }
+    ]
+  })
+
+  memberCostChart.setOption({
+    color: ['#2563eb'],
+    grid: { left: 72, right: 24, top: 20, bottom: 36 },
+    tooltip: { trigger: 'axis', valueFormatter: (value: number) => formatCurrency(value) },
+    xAxis: { type: 'value', axisLabel: { color: '#64748b' }, splitLine: { lineStyle: { color: '#e2e8f0' } } },
+    yAxis: { type: 'category', data: memberNames, axisLabel: { color: '#64748b' } },
+    series: [{ name: '预估消费', type: 'bar', data: memberCosts, barMaxWidth: 18, borderRadius: [0, 8, 8, 0] }]
+  })
+  resizeDashboardCharts()
+}
+
+function resizeDashboardCharts() {
+  tokenChart?.resize()
+  costChart?.resize()
+  memberCostChart?.resize()
+}
+
+function disposeDashboardCharts() {
+  tokenChart?.dispose()
+  costChart?.dispose()
+  memberCostChart?.dispose()
+  tokenChart = undefined
+  costChart = undefined
+  memberCostChart = undefined
 }
 </script>
 
@@ -809,6 +1074,94 @@ h1 {
   margin-bottom: 14px;
 }
 
+.dashboard-panel {
+  padding-top: 6px;
+}
+
+.dashboard-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.dashboard-metric {
+  min-height: 112px;
+  padding: 16px;
+  border: 1px solid rgba(14, 165, 233, 0.14);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 86% 18%, rgba(14, 165, 233, 0.14), transparent 34%),
+    linear-gradient(135deg, #ffffff, #f0f9ff);
+}
+
+.dashboard-metric span,
+.dashboard-metric small,
+.chart-title span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.dashboard-metric strong {
+  display: block;
+  margin: 10px 0 6px;
+  color: #0f172a;
+  font-size: 22px;
+  line-height: 1.15;
+  word-break: break-all;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.85fr);
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.chart-card {
+  min-height: 330px;
+  padding: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.chart-card.wide {
+  grid-row: span 2;
+}
+
+.chart-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.chart-title strong {
+  color: #0f172a;
+  font-size: 15px;
+}
+
+.chart-box {
+  width: 100%;
+  height: 270px;
+}
+
+.chart-card.wide .chart-box {
+  height: 618px;
+}
+
+.cost-table {
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.muted-price {
+  color: #94a3b8;
+}
+
 .prompt-preview {
   display: inline-block;
   max-width: 520px;
@@ -891,8 +1244,19 @@ h1 {
 }
 
 @media (max-width: 1100px) {
-  .summary-grid {
+  .summary-grid,
+  .dashboard-summary,
+  .dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .chart-card.wide {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+
+  .chart-card.wide .chart-box {
+    height: 320px;
   }
 }
 
@@ -908,6 +1272,11 @@ h1 {
 
   .team-list-card {
     margin-bottom: 16px;
+  }
+
+  .dashboard-summary,
+  .dashboard-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
