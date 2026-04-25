@@ -203,14 +203,16 @@
             </el-form-item>
 
             <el-form-item class="panel-section model-section" label="模型">
-              <el-select v-model="form.model" class="full-width">
-                <el-option
-                  v-for="model in availableVideoModels"
-                  :key="model.id"
-                  :label="model.label"
-                  :value="model.id"
-                />
-              </el-select>
+              <button type="button" class="model-select-card" @click="showModelDrawer = true">
+                <span class="model-select-icon" :style="{ background: getModelAccent(currentModelConfig) }">
+                  {{ getModelInitial(currentModelConfig) }}
+                </span>
+                <span class="model-select-copy">
+                  <strong>{{ currentModelConfig.label }}</strong>
+                  <small>{{ getModelSubtitle(currentModelConfig) }}</small>
+                </span>
+                <span class="model-select-arrow">›</span>
+              </button>
             </el-form-item>
 
             <div class="form-row two-columns panel-section params-section">
@@ -469,6 +471,100 @@
       </div>
     </el-dialog>
 
+    <el-drawer
+      v-model="showModelDrawer"
+      custom-class="model-drawer"
+      direction="rtl"
+      size="720px"
+      :with-header="false"
+    >
+      <div class="model-drawer-shell">
+        <header class="model-drawer-header">
+          <div>
+            <h2>模型</h2>
+            <p>选择更适合当前视频任务的生成模型。</p>
+          </div>
+          <button type="button" class="drawer-close-btn" @click="showModelDrawer = false">
+            <el-icon><Close /></el-icon>
+          </button>
+        </header>
+
+        <section class="featured-model-strip">
+          <button
+            v-for="model in featuredVideoModels"
+            :key="`featured-${model.id}`"
+            type="button"
+            class="featured-model-card"
+            :class="{ 'is-active': model.id === form.model }"
+            :style="{ '--model-accent': getModelAccent(model) }"
+            @click="selectModel(model)"
+          >
+            <span class="featured-model-visual"></span>
+            <strong>{{ getModelDisplayName(model) }}</strong>
+            <small>{{ getModelSubtitle(model) }}</small>
+          </button>
+        </section>
+
+        <section class="model-filter-bar">
+          <button class="model-pill" type="button" @click="resetModelFilters">所有型号</button>
+          <el-select v-model="modelProviderFilter" size="small" class="model-filter-select" placeholder="所有供应商">
+            <el-option label="所有供应商" value="" />
+            <el-option
+              v-for="provider in availableModelProviders"
+              :key="provider"
+              :label="provider"
+              :value="provider"
+            />
+          </el-select>
+          <el-select v-model="modelCapabilityFilter" size="small" class="model-filter-select" placeholder="所有功能">
+            <el-option label="所有功能" value="" />
+            <el-option label="文生视频" value="text" />
+            <el-option label="图生视频" value="image" />
+            <el-option label="带声音" value="audio" />
+            <el-option label="水印控制" value="watermark" />
+          </el-select>
+          <el-input
+            v-model="modelSearchKeyword"
+            size="small"
+            class="model-search"
+            clearable
+            placeholder="搜索"
+          >
+            <template #prefix>
+              <el-icon><Search /></el-icon>
+            </template>
+          </el-input>
+        </section>
+
+        <section class="model-list">
+          <button
+            v-for="model in filteredVideoModels"
+            :key="model.id"
+            type="button"
+            class="model-row"
+            :class="{ 'is-active': model.id === form.model }"
+            @click="selectModel(model)"
+          >
+            <span class="model-row-icon" :style="{ background: getModelAccent(model) }">
+              {{ getModelInitial(model) }}
+            </span>
+            <span class="model-row-copy">
+              <strong>
+                {{ getModelDisplayName(model) }}
+                <em v-if="isNewModel(model)">新的</em>
+              </strong>
+              <small>{{ getModelSubtitle(model) }}</small>
+            </span>
+            <span class="model-row-tags">
+              <i v-for="tag in getModelCapabilityTags(model)" :key="`${model.id}-${tag}`">{{ tag }}</i>
+            </span>
+          </button>
+
+          <el-empty v-if="filteredVideoModels.length === 0" description="没有找到匹配的模型" />
+        </section>
+      </div>
+    </el-drawer>
+
     <el-dialog v-model="showVideoDetailDialog" title="视频生成详情" width="760px">
       <div v-if="selectedVideoDetail" class="video-detail-panel">
         <video
@@ -521,7 +617,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElImageViewer, ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Close, Delete, MagicStick, Plus, Refresh, Star } from '@element-plus/icons-vue'
+import { ArrowLeft, Close, Delete, MagicStick, Plus, Refresh, Search, Star } from '@element-plus/icons-vue'
 import { AppHeader } from '@/components/common'
 import { useAuthStore } from '@/stores/auth'
 import { usePricingStore } from '@/stores/pricing'
@@ -597,6 +693,10 @@ const referenceMentionStart = ref(-1)
 const referenceMentionSearch = ref('')
 const showVideoDetailDialog = ref(false)
 const selectedVideoDetail = ref<Asset | VideoGeneration | null>(null)
+const showModelDrawer = ref(false)
+const modelSearchKeyword = ref('')
+const modelProviderFilter = ref('')
+const modelCapabilityFilter = ref('')
 
 const form = reactive({
   prompt: '',
@@ -644,6 +744,24 @@ const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspect
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
 const showPromptTemplates = computed(() => generationMode.value === 'text')
+const availableModelProviders = computed(() =>
+  Array.from(new Set(availableVideoModels.value.map((model) => model.provider).filter(Boolean))).sort()
+)
+const featuredVideoModels = computed(() => availableVideoModels.value.slice(0, 3))
+const filteredVideoModels = computed(() => {
+  const keyword = modelSearchKeyword.value.trim().toLowerCase()
+  return availableVideoModels.value.filter((model) => {
+    const matchesKeyword = !keyword || `${model.label} ${model.id} ${model.provider}`.toLowerCase().includes(keyword)
+    const matchesProvider = !modelProviderFilter.value || model.provider === modelProviderFilter.value
+    const matchesCapability =
+      !modelCapabilityFilter.value ||
+      (modelCapabilityFilter.value === 'text' && model.supportsText) ||
+      (modelCapabilityFilter.value === 'image' && model.supportsImageReference) ||
+      (modelCapabilityFilter.value === 'audio' && model.supportsAudioToggle) ||
+      (modelCapabilityFilter.value === 'watermark' && model.supportsWatermarkToggle)
+    return matchesKeyword && matchesProvider && matchesCapability
+  })
+})
 const buildReferenceMentionName = (reference: ReferenceSource, index: number) => {
   const name = reference.name.trim().replace(/^@+/, '')
   return name || `${reference.mediaType === 'video' ? '参考视频' : '参考图'}${index + 1}`
@@ -699,6 +817,87 @@ const estimatedCredits = computed(() => {
   const durationFactor = form.duration >= 8 ? 1.5 : form.duration >= 6 ? 1.25 : 1
   return Math.round(base * durationFactor)
 })
+
+const providerNameMap: Record<string, string> = {
+  aliyun: '万相',
+  dashscope: '万相',
+  doubao: '种子舞',
+  volcengine: '种子舞',
+  volces: '种子舞',
+  openai: 'OpenAI',
+  runway: 'Runway',
+  pika: 'Pika',
+  minimax: '海螺'
+}
+
+const getModelDisplayName = (model: VideoToolModelConfig) => {
+  const normalized = model.id.toLowerCase()
+  if (normalized.includes('wan') && normalized.includes('2.7')) return '万 2.7'
+  if (normalized.includes('seedance') || normalized.includes('doubao-seedance')) return model.label.includes('1-5') ? '种子舞 1.5 Pro' : '种子舞 2.0'
+  if (normalized.includes('kling')) return normalized.includes('3') ? 'Kling 3.0 全能' : 'Kling 2.6'
+  if (normalized.includes('veo')) return 'Veo 3.1'
+  if (normalized.includes('sora')) return 'Sora'
+  return model.label
+}
+
+const getModelSubtitle = (model: VideoToolModelConfig) => {
+  const providerName = providerNameMap[model.provider.toLowerCase()] || model.provider
+  const parts = [
+    providerName,
+    model.supportsText ? '文生' : '',
+    model.supportsImageReference ? `参考${model.maxReferenceImages || 1}张` : '',
+    model.supportsAudioToggle ? '带声音' : '',
+    model.resolutionOptions.join('-'),
+    `${model.durationOptions[0]}-${model.durationOptions[model.durationOptions.length - 1]}秒`
+  ].filter(Boolean)
+  return parts.join(' · ')
+}
+
+const getModelInitial = (model: VideoToolModelConfig) => {
+  const displayName = getModelDisplayName(model)
+  return displayName.slice(0, 1).toUpperCase()
+}
+
+const getModelAccent = (model: VideoToolModelConfig) => {
+  const provider = model.provider.toLowerCase()
+  if (provider.includes('aliyun') || provider.includes('dashscope') || model.id.toLowerCase().startsWith('wan')) {
+    return 'linear-gradient(135deg, #7c3aed, #22d3ee)'
+  }
+  if (provider.includes('doubao') || provider.includes('volc')) {
+    return 'linear-gradient(135deg, #0ea5e9, #2563eb)'
+  }
+  if (provider.includes('openai') || model.id.toLowerCase().includes('sora')) {
+    return 'linear-gradient(135deg, #10b981, #111827)'
+  }
+  return 'linear-gradient(135deg, #ff36bf, #7c5cff)'
+}
+
+const getModelCapabilityTags = (model: VideoToolModelConfig) => {
+  const tags: string[] = []
+  if (model.supportsImageReference) tags.push('参考')
+  if (model.supportsText) tags.push('起始/结束')
+  if (model.supportsAudioToggle) tags.push('带声音')
+  if (model.supportsWatermarkToggle) tags.push('水印')
+  tags.push(model.resolutionOptions.join('-'))
+  tags.push(`${model.durationOptions[0]}-${model.durationOptions[model.durationOptions.length - 1]}秒`)
+  return tags
+}
+
+const isNewModel = (model: VideoToolModelConfig) => {
+  const normalized = model.id.toLowerCase()
+  return normalized.includes('2.7') || normalized.includes('3') || normalized.includes('251215')
+}
+
+const selectModel = (model: VideoToolModelConfig) => {
+  form.model = model.id
+  showModelDrawer.value = false
+}
+
+const resetModelFilters = () => {
+  modelSearchKeyword.value = ''
+  modelProviderFilter.value = ''
+  modelCapabilityFilter.value = ''
+}
 
 const isValidImageAsset = (asset: Asset) =>
   asset.type === 'image' &&
@@ -1841,6 +2040,297 @@ onBeforeUnmount(() => {
 
 .full-width {
   width: 100%;
+}
+
+.model-select-card {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 9px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.model-select-card:hover {
+  border-color: rgba(64, 158, 255, 0.44);
+  box-shadow: 0 12px 26px rgba(64, 158, 255, 0.12);
+  transform: translateY(-1px);
+}
+
+.model-select-icon,
+.model-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 900;
+}
+
+.model-select-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
+
+.model-select-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.model-select-copy strong,
+.model-select-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-select-copy small {
+  color: var(--text-secondary);
+}
+
+.model-select-arrow {
+  color: var(--text-secondary);
+  font-size: 24px;
+  line-height: 1;
+}
+
+:deep(.model-drawer) {
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: #121416;
+  color: #f8fafc;
+}
+
+:deep(.model-drawer .el-drawer__body) {
+  padding: 0;
+  background: #121416;
+}
+
+.model-drawer-shell {
+  min-height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 18px;
+  background:
+    radial-gradient(circle at 88% 8%, rgba(34, 197, 94, 0.16), transparent 30%),
+    radial-gradient(circle at 16% 18%, rgba(255, 54, 191, 0.16), transparent 32%),
+    #121416;
+}
+
+.model-drawer-header,
+.model-filter-bar,
+.model-row,
+.model-row-tags {
+  display: flex;
+  align-items: center;
+}
+
+.model-drawer-header {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.model-drawer-header h2,
+.model-drawer-header p {
+  margin: 0;
+}
+
+.model-drawer-header h2 {
+  font-size: 18px;
+}
+
+.model-drawer-header p {
+  margin-top: 4px;
+  color: #8f99a8;
+  font-size: 13px;
+}
+
+.drawer-close-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #dce3ec;
+  cursor: pointer;
+}
+
+.featured-model-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.featured-model-card {
+  position: relative;
+  min-height: 138px;
+  display: grid;
+  align-content: end;
+  gap: 4px;
+  overflow: hidden;
+  padding: 14px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: #fff;
+  background:
+    linear-gradient(180deg, transparent 12%, rgba(0, 0, 0, 0.72)),
+    var(--model-accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.featured-model-card.is-active {
+  border-color: #ff36bf;
+  box-shadow: 0 0 0 1px rgba(255, 54, 191, 0.68), 0 14px 30px rgba(255, 54, 191, 0.2);
+}
+
+.featured-model-visual {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 75% 26%, rgba(255, 255, 255, 0.28), transparent 18%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 48%);
+}
+
+.featured-model-card strong,
+.featured-model-card small {
+  position: relative;
+  z-index: 1;
+}
+
+.featured-model-card strong {
+  font-size: 16px;
+}
+
+.featured-model-card small {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.model-filter-bar {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.model-pill {
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #111827;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.model-filter-select {
+  width: 128px;
+}
+
+.model-search {
+  width: 180px;
+  margin-left: auto;
+}
+
+.model-list {
+  display: grid;
+  gap: 7px;
+}
+
+.model-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px minmax(180px, 1fr) auto;
+  gap: 10px;
+  min-height: 58px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #f4f7fb;
+  cursor: pointer;
+  text-align: left;
+}
+
+.model-row:hover,
+.model-row.is-active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.model-row.is-active {
+  border-color: rgba(255, 54, 191, 0.55);
+}
+
+.model-row-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+}
+
+.model-row-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.model-row-copy strong,
+.model-row-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-row-copy strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.model-row-copy em {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #04c686;
+  color: #052e22;
+  font-style: normal;
+  font-size: 10px;
+}
+
+.model-row-copy small {
+  color: #8f99a8;
+}
+
+.model-row-tags {
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-width: 290px;
+}
+
+.model-row-tags i {
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #aeb7c4;
+  font-style: normal;
+  font-size: 11px;
 }
 
 .ratio-grid {
