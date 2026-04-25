@@ -106,8 +106,9 @@ func TestUpdateProfile_AvatarURL(t *testing.T) {
 	svc, db := newTestAuthService(t)
 	user := seedAuthUser(t, db, "avatar@example.com", models.RoleUser, models.UserStatusActive)
 
+	avatarURL := "/static/characters/avatar-test.png"
 	updated, err := svc.UpdateProfile(user.ID, &dto.UpdateProfileRequest{
-		AvatarURL: "/static/characters/avatar-test.png",
+		AvatarURL: &avatarURL,
 	})
 	if err != nil {
 		t.Fatalf("expected update profile success, got: %v", err)

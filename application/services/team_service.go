@@ -19,6 +19,7 @@ var (
 	ErrTeamNotFound      = errors.New("team not found")
 	ErrTeamInviteInvalid = errors.New("team invite invalid")
 	ErrTeamRoleInvalid   = errors.New("team role invalid")
+	ErrTeamNameInvalid   = errors.New("team display name invalid")
 )
 
 type TeamService struct {
@@ -45,6 +46,10 @@ type JoinTeamRequest struct {
 
 type UpdateTeamMemberRoleRequest struct {
 	Role models.TeamRole `json:"role" binding:"required"`
+}
+
+type UpdateTeamMemberDisplayNameRequest struct {
+	DisplayName string `json:"display_name" binding:"omitempty,max=80"`
 }
 
 type TeamUsageSummary struct {
@@ -275,6 +280,30 @@ func (s *TeamService) UpdateMemberRole(userID uint, teamID uint, memberID uint, 
 		return nil, err
 	}
 
+	if err := s.db.Preload("User").First(&member, member.ID).Error; err != nil {
+		return nil, err
+	}
+	return &member, nil
+}
+
+func (s *TeamService) UpdateMemberDisplayName(userID uint, teamID uint, memberID uint, displayName string) (*models.TeamMember, error) {
+	if err := s.requireTeamManager(userID, teamID); err != nil {
+		return nil, err
+	}
+
+	var member models.TeamMember
+	if err := s.db.Where("id = ? AND team_id = ?", memberID, teamID).First(&member).Error; err != nil {
+		return nil, ErrTeamNotFound
+	}
+
+	name := strings.TrimSpace(displayName)
+	if len([]rune(name)) > 40 {
+		return nil, ErrTeamNameInvalid
+	}
+
+	if err := s.db.Model(&models.User{}).Where("id = ?", member.UserID).Update("display_name", name).Error; err != nil {
+		return nil, err
+	}
 	if err := s.db.Preload("User").First(&member, member.ID).Error; err != nil {
 		return nil, err
 	}

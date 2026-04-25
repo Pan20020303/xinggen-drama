@@ -6,6 +6,7 @@ export type TeamRole = 'owner' | 'admin' | 'member' | 'viewer'
 export interface TeamUser {
   id: number
   email: string
+  display_name?: string
   avatar_url?: string
 }
 
@@ -122,6 +123,10 @@ export const teamAPI = {
 
   updateMemberRole(teamId: number, memberId: number, role: TeamRole) {
     return request.patch<TeamMember>(`/teams/${teamId}/members/${memberId}/role`, { role })
+  },
+
+  updateMemberDisplayName(teamId: number, memberId: number, display_name: string) {
+    return request.patch<TeamMember>(`/teams/${teamId}/members/${memberId}/display-name`, { display_name })
   },
 
   removeMember(teamId: number, memberId: number) {

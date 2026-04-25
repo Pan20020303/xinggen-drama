@@ -159,6 +159,32 @@ func (h *TeamHandler) UpdateMemberRole(c *gin.Context) {
 	response.Success(c, member)
 }
 
+func (h *TeamHandler) UpdateMemberDisplayName(c *gin.Context) {
+	userID, teamID, ok := h.getUserAndTeamID(c)
+	if !ok {
+		return
+	}
+	memberID, ok := parseUintParam(c, "member_id")
+	if !ok {
+		response.BadRequest(c, "invalid member id")
+		return
+	}
+
+	var req services.UpdateTeamMemberDisplayNameRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+
+	member, err := h.teamService.UpdateMemberDisplayName(userID, teamID, memberID, req.DisplayName)
+	if err != nil {
+		h.handleTeamError(c, err, "更新成员名称失败")
+		return
+	}
+
+	response.Success(c, member)
+}
+
 func (h *TeamHandler) RemoveMember(c *gin.Context) {
 	userID, teamID, ok := h.getUserAndTeamID(c)
 	if !ok {
@@ -284,6 +310,8 @@ func (h *TeamHandler) handleTeamError(c *gin.Context, err error, fallback string
 		response.BadRequest(c, "邀请链接无效或已过期")
 	case errors.Is(err, services.ErrTeamRoleInvalid):
 		response.BadRequest(c, "无效的团队角色")
+	case errors.Is(err, services.ErrTeamNameInvalid):
+		response.BadRequest(c, "成员名称最多 40 个字符")
 	default:
 		h.log.Errorw("team operation failed", "error", err)
 		response.InternalError(c, fallback)

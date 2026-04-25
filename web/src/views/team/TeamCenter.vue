@@ -82,13 +82,24 @@
               <el-table :data="pagedMemberAnalytics" v-loading="membersLoading" class="member-table">
                 <el-table-column label="成员" min-width="240">
                   <template #default="{ row }">
-                    <button class="member-cell member-cell-button" type="button" @click="openMemberAssets(row)">
+                    <div class="member-cell member-cell-button" role="button" tabindex="0" @click="openMemberAssets(row)">
                       <span class="member-avatar">{{ memberInitial(row.member) }}</span>
+                      <el-button
+                        v-if="canManageSelectedTeam"
+                        class="member-rename-btn"
+                        text
+                        type="primary"
+                        size="small"
+                        @click.stop="renameMember(row.member)"
+                      >
+                        改名
+                      </el-button>
                       <span>
+                        <strong>{{ memberDisplayName(row.member) }}</strong>
                         <strong>{{ row.member.user?.email || `用户 #${row.member.user_id}` }}</strong>
                         <small>点击头像查看模型消耗与素材</small>
                       </span>
-                    </button>
+                    </div>
                   </template>
                 </el-table-column>
                 <el-table-column label="角色" width="160">
@@ -641,6 +652,24 @@ function handleRoleChange(member: TeamMember, role: string) {
   updateMemberRole(member, role as TeamRole)
 }
 
+async function renameMember(member: TeamMember) {
+  if (!selectedTeamId.value) return
+  const currentName = member.user?.display_name || memberDisplayName(member)
+  const { value } = await ElMessageBox.prompt('给成员设置一个更容易识别的展示名，留空可恢复为邮箱前缀。', '设置成员名称', {
+    inputValue: currentName,
+    inputPlaceholder: '例如：剪辑小王',
+    confirmButtonText: '保存',
+    cancelButtonText: '取消',
+    inputValidator: (value) => {
+      const name = String(value || '').trim()
+      return Array.from(name).length <= 40 || '最多 40 个字符'
+    }
+  })
+  await teamAPI.updateMemberDisplayName(selectedTeamId.value, member.id, String(value || '').trim())
+  ElMessage.success('成员名称已更新')
+  await selectTeam(selectedTeamId.value)
+}
+
 async function removeMember(member: TeamMember) {
   if (!selectedTeamId.value) return
   await ElMessageBox.confirm('确定要移除这个成员吗？', '移除成员', { type: 'warning' })
@@ -715,8 +744,20 @@ function statusLabel(status?: string) {
   }[status || ''] || status || '-'
 }
 
+function memberDisplayName(member: TeamMember) {
+  const name = member.user?.display_name?.trim()
+  if (name) return name
+  const email = member.user?.email?.trim()
+  if (email) return email.split('@')[0] || email
+  return `用户 #${member.user_id}`
+}
+
+function memberEmail(member: TeamMember) {
+  return member.user?.email || `用户 #${member.user_id}`
+}
+
 function memberInitial(member: TeamMember) {
-  return member.user?.email?.slice(0, 1).toUpperCase() || 'U'
+  return memberDisplayName(member).slice(0, 1).toUpperCase() || 'U'
 }
 
 function assetPreview(asset: Asset) {
@@ -1026,6 +1067,25 @@ h1 {
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+
+.member-cell-button > span:last-child {
+  min-width: 0;
+  flex: 1;
+  order: 2;
+}
+
+.member-cell-button > span:last-child strong + strong {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.member-rename-btn {
+  flex: 0 0 auto;
+  order: 3;
+  margin-left: auto;
+  padding: 4px 6px;
 }
 
 .member-cell-button:hover strong {

@@ -123,6 +123,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 			teams.GET("/:id/members/:member_id/assets", deps.teamHandler.ListMemberAssets)
 			teams.POST("/:id/invites", deps.teamHandler.CreateInvite)
 			teams.PATCH("/:id/members/:member_id/role", deps.teamHandler.UpdateMemberRole)
+			teams.PATCH("/:id/members/:member_id/display-name", deps.teamHandler.UpdateMemberDisplayName)
 			teams.DELETE("/:id/members/:member_id", deps.teamHandler.RemoveMember)
 		}
 

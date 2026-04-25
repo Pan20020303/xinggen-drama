@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/drama-generator/backend/application/dto"
@@ -254,7 +255,15 @@ func (s *AuthService) UpdateProfile(userID uint, req *dto.UpdateProfileRequest) 
 		return s.GetUserByID(userID)
 	}
 
-	if err := s.repo.UpdateAvatar(userID, req.AvatarURL); err != nil {
+	updates := make(map[string]interface{})
+	if req.AvatarURL != nil {
+		updates["avatar_url"] = *req.AvatarURL
+	}
+	if req.DisplayName != nil {
+		updates["display_name"] = strings.TrimSpace(*req.DisplayName)
+	}
+
+	if err := s.repo.UpdateProfile(userID, updates); err != nil {
 		return nil, err
 	}
 

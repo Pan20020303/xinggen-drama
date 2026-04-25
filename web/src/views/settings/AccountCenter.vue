@@ -48,6 +48,25 @@
 
         <el-card>
           <template #header>
+            <div class="card-title">展示名称</div>
+          </template>
+          <el-form label-position="top" class="display-name-form">
+            <el-form-item label="用户名">
+              <el-input
+                v-model="displayNameForm.display_name"
+                maxlength="40"
+                show-word-limit
+                placeholder="例如：剪辑小王"
+              />
+            </el-form-item>
+            <el-button type="primary" :loading="profileSubmitting" @click="handleSaveDisplayName">
+              保存用户名
+            </el-button>
+          </el-form>
+        </el-card>
+
+        <el-card>
+          <template #header>
             <div class="card-title">基础信息</div>
           </template>
           <el-descriptions :column="1" border>
@@ -124,7 +143,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { AppHeader } from '@/components/common'
@@ -135,8 +154,12 @@ const router = useRouter()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 const avatarSubmitting = ref(false)
+const profileSubmitting = ref(false)
 const passwordFormRef = ref<FormInstance>()
 const passwordSubmitting = ref(false)
+const displayNameForm = reactive({
+  display_name: ''
+})
 const passwordForm = reactive({
   old_password: '',
   new_password: '',
@@ -151,8 +174,16 @@ const avatarSrc = computed(() => {
   return raw ? fixImageUrl(raw) : ''
 })
 const avatarFallback = computed(() => {
-  return user.value?.email?.trim()?.[0]?.toUpperCase() || 'U'
+  return (user.value?.display_name || user.value?.email || 'U').trim()[0]?.toUpperCase() || 'U'
 })
+
+watch(
+  user,
+  (value) => {
+    displayNameForm.display_name = value?.display_name || ''
+  },
+  { immediate: true }
+)
 
 const passwordRules: FormRules = {
   old_password: [{ required: true, message: '请输入旧密码', trigger: 'blur' }],
@@ -238,6 +269,23 @@ const handleClearAvatar = async () => {
     ElMessage.error(error?.message || '清空头像失败')
   } finally {
     avatarSubmitting.value = false
+  }
+}
+
+const handleSaveDisplayName = async () => {
+  const name = displayNameForm.display_name.trim()
+  if (Array.from(name).length > 40) {
+    ElMessage.error('用户名最多 40 个字符')
+    return
+  }
+  profileSubmitting.value = true
+  try {
+    await authStore.updateProfile({ display_name: name })
+    ElMessage.success('用户名已保存')
+  } catch (error: any) {
+    ElMessage.error(error?.message || '用户名保存失败')
+  } finally {
+    profileSubmitting.value = false
   }
 }
 

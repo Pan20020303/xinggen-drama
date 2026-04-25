@@ -22,7 +22,8 @@ type ChangePasswordRequest struct {
 }
 
 type UpdateProfileRequest struct {
-	AvatarURL string `json:"avatar_url"`
+	AvatarURL   *string `json:"avatar_url"`
+	DisplayName *string `json:"display_name" binding:"omitempty,max=80"`
 }
 
 type AuthResponse struct {

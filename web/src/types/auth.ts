@@ -1,6 +1,7 @@
 export interface AuthUser {
   id: number
   email: string
+  display_name?: string
   avatar_url?: string
   role: string
   credits: number
@@ -29,6 +30,7 @@ export interface ChangePasswordRequest {
 
 export interface UpdateProfileRequest {
   avatar_url?: string
+  display_name?: string
 }
 
 export interface AuthResponse {

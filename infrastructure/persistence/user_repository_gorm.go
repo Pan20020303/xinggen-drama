@@ -17,7 +17,7 @@ func (r *GormUserRepository) FindByEmail(email string) (*models.User, error) {
 	var user models.User
 	if err := r.db.
 		Select(
-			"id, email, avatar_url, password_hash, "+
+			"id, email, display_name, avatar_url, password_hash, "+
 				"COALESCE(role, ?) AS role, "+
 				"COALESCE(status, ?) AS status, "+
 				"COALESCE(credits, 0) AS credits",
@@ -34,7 +34,7 @@ func (r *GormUserRepository) FindByID(id uint) (*models.User, error) {
 	var user models.User
 	if err := r.db.
 		Select(
-			"id, email, avatar_url, password_hash, "+
+			"id, email, display_name, avatar_url, password_hash, "+
 				"COALESCE(role, ?) AS role, "+
 				"COALESCE(status, ?) AS status, "+
 				"COALESCE(credits, 0) AS credits",
@@ -54,8 +54,11 @@ func (r *GormUserRepository) UpdatePassword(userID uint, hash string) error {
 	return r.db.Model(&models.User{}).Where("id = ?", userID).Update("password_hash", hash).Error
 }
 
-func (r *GormUserRepository) UpdateAvatar(userID uint, avatarURL string) error {
-	return r.db.Model(&models.User{}).Where("id = ?", userID).Update("avatar_url", avatarURL).Error
+func (r *GormUserRepository) UpdateProfile(userID uint, updates map[string]interface{}) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	return r.db.Model(&models.User{}).Where("id = ?", userID).Updates(updates).Error
 }
 
 func (r *GormUserRepository) CreateWithInitialCredits(user *models.User, initialCredits int) error {

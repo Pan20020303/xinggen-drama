@@ -72,6 +72,7 @@ func NewDatabase(cfg config.DatabaseConfig) (*gorm.DB, error) {
 
 func AutoMigrate(db *gorm.DB) error {
 	modelList := []interface{}{
+		&models.User{},
 		// 用户与计费
 		&models.User{},
 		&models.CreditTransaction{},
@@ -115,11 +116,21 @@ func AutoMigrate(db *gorm.DB) error {
 		}
 	}
 
+	if err := ensureUserProfileSchema(db); err != nil {
+		return err
+	}
 	if err := ensureTeamCollaborationSchema(db); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+func ensureUserProfileSchema(db *gorm.DB) error {
+	if db.Migrator().HasColumn(&models.User{}, "display_name") {
+		return nil
+	}
+	return db.Migrator().AddColumn(&models.User{}, "DisplayName")
 }
 
 func ensureTeamCollaborationSchema(db *gorm.DB) error {
