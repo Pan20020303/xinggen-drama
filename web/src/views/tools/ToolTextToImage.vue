@@ -399,9 +399,11 @@
 
     <el-dialog
       v-model="showPreviewDialog"
-      width="1200px"
-      class="image-preview-dialog"
+      width="92vw"
+      class="image-preview-dialog media-inspector-dialog"
+      :show-close="false"
       destroy-on-close
+      append-to-body
       align-center
       >
       <template v-if="previewContent">
@@ -419,6 +421,15 @@
             </div>
           </div>
           <aside class="preview-dialog-sidebar">
+            <div class="preview-top-actions">
+              <button type="button" class="preview-action-button is-download" @click="downloadPreviewImage">
+                下载图片
+              </button>
+              <button type="button" class="preview-action-button is-close" @click="showPreviewDialog = false">
+                关闭
+              </button>
+            </div>
+
             <div class="preview-meta-line">
               <span>{{ formatDateOnly(previewContent.createdAt) }}</span>
               <span>{{ previewContent.sourceLabel }}</span>
@@ -926,6 +937,32 @@ const showNextPreviewImage = () => {
     ...previewItem.value,
     currentIndex: (previewItem.value.currentIndex + 1) % total
   }
+}
+
+const getPreviewDownloadName = () => {
+  if (!previewContent.value) return 'image.png'
+
+  if (previewContent.value.mode === 'asset') {
+    return previewContent.value.asset.name || `asset-${previewContent.value.asset.id}.png`
+  }
+
+  return `generated-image-${previewContent.value.image.id}.png`
+}
+
+const downloadPreviewImage = () => {
+  const source = previewContent.value?.imageSrc
+  if (!source) {
+    ElMessage.warning('当前图片暂无可下载地址')
+    return
+  }
+
+  const link = document.createElement('a')
+  link.href = source
+  link.download = getPreviewDownloadName()
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
 }
 
 const applyRatio = (ratioKey: RatioKey) => {
@@ -1597,9 +1634,11 @@ onUnmounted(() => {
 }
 
 .history-masonry {
-  display: block;
-  column-width: 240px;
-  column-gap: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  align-items: start;
+  grid-auto-flow: dense;
 }
 
 .history-item {
@@ -1622,10 +1661,9 @@ onUnmounted(() => {
 }
 
 .history-masonry .history-item {
-  display: inline-block;
+  display: block;
   width: 100%;
-  margin-bottom: 16px;
-  break-inside: avoid;
+  margin-bottom: 0;
 }
 
 .history-item.is-image-card {
@@ -1635,9 +1673,9 @@ onUnmounted(() => {
 
 .history-generated-group {
   position: relative;
-  border-radius: 18px;
+  border-radius: 8px;
   overflow: hidden;
-  background: var(--bg-muted);
+  background: #07111f;
 }
 
 .group-badge {
@@ -1670,7 +1708,7 @@ onUnmounted(() => {
 
 .history-generated-group-grid {
   display: grid;
-  gap: 6px;
+  gap: 2px;
 }
 
 .history-generated-group-grid.is-count-2,
@@ -1685,7 +1723,8 @@ onUnmounted(() => {
 .history-generated-group-cell {
   position: relative;
   overflow: hidden;
-  background: var(--bg-card);
+  border-radius: 6px;
+  background: #07111f;
   cursor: pointer;
 }
 
@@ -1698,10 +1737,16 @@ onUnmounted(() => {
   width: 100%;
   padding: 0;
   border: 0;
-  border-radius: 18px;
-  background: var(--bg-muted);
+  border-radius: 8px;
+  background: #07111f;
   overflow: hidden;
   cursor: pointer;
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+
+.history-image-card:hover {
+  transform: translateY(-1px);
+  filter: saturate(1.04);
 }
 
 .selection-check {
@@ -1742,6 +1787,7 @@ onUnmounted(() => {
 
 .history-image-card .history-image {
   display: block;
+  border-radius: 8px;
 }
 
 .history-image-toolbar {
@@ -1871,36 +1917,81 @@ onUnmounted(() => {
   color: #f59e0b;
 }
 
-.image-preview-dialog :deep(.el-dialog__body) {
-  padding-top: 8px;
+.media-inspector-dialog :deep(.el-dialog) {
+  border-radius: 26px;
+  background: rgba(8, 12, 18, 0.96);
+  box-shadow: 0 28px 90px rgba(2, 6, 23, 0.48);
+}
+
+:global(.media-inspector-dialog.el-dialog) {
+  border-radius: 26px;
+  background: rgba(8, 12, 18, 0.96);
+  box-shadow: 0 28px 90px rgba(2, 6, 23, 0.48);
+}
+
+.media-inspector-dialog :deep(.el-dialog__header) {
+  display: none;
+}
+
+.media-inspector-dialog :deep(.el-dialog__body) {
+  padding: 14px;
+}
+
+:global(.media-inspector-dialog .el-dialog__header) {
+  display: none;
+}
+
+:global(.media-inspector-dialog .el-dialog__body) {
+  padding: 14px;
 }
 
 .preview-dialog-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 24px;
-  align-items: start;
+  gap: 18px;
+  align-items: stretch;
+  min-height: 76vh;
 }
 
 .preview-dialog-image {
   position: relative;
-  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 76vh;
+  border-radius: 18px;
   overflow: hidden;
-  background: var(--bg-muted);
+  background:
+    radial-gradient(circle at 28% 22%, rgba(56, 189, 248, 0.16), transparent 30%),
+    linear-gradient(135deg, #04070d, #111827 58%, #05070b);
+}
+
+.preview-dialog-image::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  filter: blur(32px) brightness(0.8);
+  transform: scale(1.08);
+  opacity: 0.58;
 }
 
 .preview-dialog-image img {
+  position: relative;
+  z-index: 1;
   display: block;
-  width: 100%;
-  max-height: 78vh;
+  max-width: 100%;
+  max-height: 82vh;
   object-fit: contain;
   margin: 0 auto;
+  border-radius: 12px;
 }
 
 .preview-group-nav {
   position: absolute;
   right: 16px;
   bottom: 16px;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -1925,10 +2016,45 @@ onUnmounted(() => {
 }
 
 .preview-dialog-sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 8px 0;
+  gap: 20px;
+  padding: 14px 6px 12px 2px;
+  color: #e5e7eb;
+}
+
+.preview-top-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.preview-action-button {
+  min-width: 72px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.24);
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.preview-action-button:hover {
+  transform: translateY(-1px);
+}
+
+.preview-action-button.is-download {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+}
+
+.preview-action-button.is-close {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .preview-meta-line,
@@ -1937,7 +2063,14 @@ onUnmounted(() => {
   gap: 10px;
   flex-wrap: wrap;
   font-size: 13px;
-  color: var(--text-secondary);
+  color: #9ca3af;
+}
+
+.preview-meta-line span,
+.preview-submeta span {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .preview-section {
@@ -1947,21 +2080,39 @@ onUnmounted(() => {
 }
 
 .preview-section-title {
-  font-size: 18px;
+  font-size: 12px;
   font-weight: 700;
-  color: var(--text-primary);
+  letter-spacing: 0.08em;
+  color: #7c8798;
 }
 
 .preview-prompt-text {
+  max-height: 220px;
+  padding: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
   white-space: pre-wrap;
   line-height: 1.85;
-  color: var(--text-primary);
+  overflow: auto;
+  color: #f8fafc;
 }
 
 .preview-action-row {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.preview-action-row :deep(.el-button) {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+}
+
+.preview-action-row :deep(.el-button--primary) {
+  border-color: transparent;
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
 }
 
 .reference-library-grid {
@@ -2012,6 +2163,10 @@ onUnmounted(() => {
   .tool-layout {
     grid-template-columns: 1fr;
   }
+
+  .history-masonry {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 768px) {
@@ -2024,12 +2179,15 @@ onUnmounted(() => {
   }
 
   .history-masonry {
-    column-width: auto;
-    column-count: 1;
+    grid-template-columns: 1fr;
   }
 
   .preview-dialog-layout {
     grid-template-columns: 1fr;
+  }
+
+  .preview-dialog-image {
+    min-height: 52vh;
   }
 }
 </style>
