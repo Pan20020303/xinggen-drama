@@ -1637,7 +1637,7 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
-  align-items: start;
+  align-items: stretch;
   grid-auto-flow: dense;
 }
 
@@ -1722,6 +1722,7 @@ onUnmounted(() => {
 
 .history-generated-group-cell {
   position: relative;
+  aspect-ratio: 16 / 9 !important;
   overflow: hidden;
   border-radius: 6px;
   background: #07111f;
@@ -1735,6 +1736,7 @@ onUnmounted(() => {
 .history-image-card {
   position: relative;
   width: 100%;
+  aspect-ratio: 16 / 9 !important;
   padding: 0;
   border: 0;
   border-radius: 8px;
