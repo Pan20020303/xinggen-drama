@@ -417,19 +417,6 @@ const usageFilters = reactive<{ member_id?: number; service_type?: string }>({})
 const memberPagination = reactive({ page: 1, page_size: 10 })
 const usagePagination = reactive({ page: 1, page_size: 20, total: 0 })
 const LAN_INVITE_HOST = '192.168.110.246'
-const MODEL_TOKEN_PRICES_CNY_PER_MILLION: Record<string, number> = {
-  'wan2.7-r2v': 120,
-  'wan2.7-i2v': 120,
-  'wan2.7': 120,
-  'doubao-seedance-1-5-pro-251215': 80,
-  'seedance1.5pro': 80,
-  'seedance-1.5-pro': 80,
-  'ant-2-video-2-video': 60,
-  'ant-2-fast-text-2-video': 50,
-  'ant-2-text-2-video': 50,
-  'gemini-2.5-flash-image': 30,
-  'gemini-3-pro-image-preview': 60
-}
 let tokenChart: echarts.ECharts | undefined
 let costChart: echarts.ECharts | undefined
 let memberCostChart: echarts.ECharts | undefined
@@ -461,7 +448,7 @@ const modelCostRows = computed(() => {
         calls: 0,
         tokens: 0,
         credits: 0,
-        price_per_million: modelTokenPrice(model),
+        price_per_million: usage.token_price_per_million || 0,
         estimated_cost: 0
       }
       existing.calls += usage.calls || 0
@@ -477,7 +464,7 @@ const memberCostRows = computed(() => {
   return memberAnalytics.value
     .map((item) => {
       const estimatedCost = (item.model_usage || []).reduce((sum, usage) => {
-        return sum + estimateTokenCost(usage.tokens || 0, modelTokenPrice(usage.model || 'unknown'))
+        return sum + estimateTokenCost(usage.tokens || 0, usage.token_price_per_million || 0)
       }, 0)
       return {
         name: item.member.user?.email || `用户 #${item.member.user_id}`,
@@ -747,14 +734,6 @@ function formatCurrency(value?: number | null) {
 function formatDate(value?: string) {
   if (!value) return '暂无'
   return new Date(value).toLocaleString()
-}
-
-function modelTokenPrice(model: string) {
-  const normalized = model.toLowerCase()
-  const exact = MODEL_TOKEN_PRICES_CNY_PER_MILLION[normalized]
-  if (exact !== undefined) return exact
-  const matched = Object.entries(MODEL_TOKEN_PRICES_CNY_PER_MILLION).find(([key]) => normalized.includes(key))
-  return matched?.[1] || 0
 }
 
 function estimateTokenCost(tokens: number, pricePerMillion: number) {

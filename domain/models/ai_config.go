@@ -8,23 +8,24 @@ import (
 )
 
 type AIServiceConfig struct {
-	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	UserID        uint       `gorm:"not null;default:0;index" json:"user_id"`
-	ServiceType   string     `gorm:"type:varchar(50);not null" json:"service_type"` // text, image, video
-	Provider      string     `gorm:"type:varchar(50)" json:"provider"`              // openai, gemini, volcengine, etc.
-	Name          string     `gorm:"type:varchar(100);not null" json:"name"`
-	BaseURL       string     `gorm:"type:varchar(255);not null" json:"base_url"`
-	APIKey        string     `gorm:"type:varchar(255);not null" json:"api_key"`
-	Model         ModelField `gorm:"type:text" json:"model"`
-	CreditCost    int        `gorm:"not null;default:0" json:"credit_cost"`
-	Endpoint      string     `gorm:"type:varchar(255)" json:"endpoint"`
-	QueryEndpoint string     `gorm:"type:varchar(255)" json:"query_endpoint"`
-	Priority      int        `gorm:"default:0" json:"priority"` // 优先级，数值越大优先级越高
-	IsDefault     bool       `gorm:"default:false" json:"is_default"`
-	IsActive      bool       `gorm:"default:true" json:"is_active"`
-	Settings      string     `gorm:"type:text" json:"settings"`
-	CreatedAt     time.Time  `gorm:"not null;autoCreateTime" json:"created_at"`
-	UpdatedAt     time.Time  `gorm:"not null;autoUpdateTime" json:"updated_at"`
+	ID                   uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID               uint       `gorm:"not null;default:0;index" json:"user_id"`
+	ServiceType          string     `gorm:"type:varchar(50);not null" json:"service_type"` // text, image, video
+	Provider             string     `gorm:"type:varchar(50)" json:"provider"`              // openai, gemini, volcengine, etc.
+	Name                 string     `gorm:"type:varchar(100);not null" json:"name"`
+	BaseURL              string     `gorm:"type:varchar(255);not null" json:"base_url"`
+	APIKey               string     `gorm:"type:varchar(255);not null" json:"api_key"`
+	Model                ModelField `gorm:"type:text" json:"model"`
+	CreditCost           int        `gorm:"not null;default:0" json:"credit_cost"`
+	TokenPricePerMillion float64    `gorm:"not null;default:0" json:"token_price_per_million"`
+	Endpoint             string     `gorm:"type:varchar(255)" json:"endpoint"`
+	QueryEndpoint        string     `gorm:"type:varchar(255)" json:"query_endpoint"`
+	Priority             int        `gorm:"default:0" json:"priority"` // 优先级，数值越大优先级越高
+	IsDefault            bool       `gorm:"default:false" json:"is_default"`
+	IsActive             bool       `gorm:"default:true" json:"is_active"`
+	Settings             string     `gorm:"type:text" json:"settings"`
+	CreatedAt            time.Time  `gorm:"not null;autoCreateTime" json:"created_at"`
+	UpdatedAt            time.Time  `gorm:"not null;autoUpdateTime" json:"updated_at"`
 }
 
 func (c *AIServiceConfig) TableName() string {

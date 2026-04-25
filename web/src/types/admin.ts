@@ -106,6 +106,7 @@ export interface AdminAIServiceConfigView {
   api_key_set: boolean
   model: string[]
   credit_cost: number
+  token_price_per_million: number
   endpoint: string
   query_endpoint: string
   priority: number
@@ -124,6 +125,7 @@ export interface AdminCreateAIConfigRequest {
   api_key: string
   model: string[]
   credit_cost?: number
+  token_price_per_million?: number
   endpoint?: string
   query_endpoint?: string
   priority?: number
@@ -138,6 +140,7 @@ export interface AdminUpdateAIConfigRequest {
   api_key?: string
   model: string[]
   credit_cost?: number
+  token_price_per_million?: number
   endpoint?: string
   query_endpoint: string
   priority: number

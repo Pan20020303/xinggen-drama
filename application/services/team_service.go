@@ -68,11 +68,12 @@ type TeamMemberAnalytics struct {
 }
 
 type TeamModelUsage struct {
-	ServiceType string `json:"service_type"`
-	Model       string `json:"model"`
-	Calls       int64  `json:"calls"`
-	Tokens      int64  `json:"tokens"`
-	Credits     int64  `json:"credits"`
+	ServiceType          string  `json:"service_type"`
+	Model                string  `json:"model"`
+	Calls                int64   `json:"calls"`
+	Tokens               int64   `json:"tokens"`
+	Credits              int64   `json:"credits"`
+	TokenPricePerMillion float64 `json:"token_price_per_million"`
 }
 
 type TeamUsageLogFilters struct {
@@ -658,14 +659,48 @@ func (s *TeamService) memberModelUsage(userID uint, since time.Time) ([]TeamMode
 	result := make([]TeamModelUsage, 0, len(rows))
 	for _, item := range rows {
 		result = append(result, TeamModelUsage{
-			ServiceType: item.ServiceType,
-			Model:       item.Model,
-			Calls:       item.Calls,
-			Tokens:      item.Tokens,
-			Credits:     item.Credits,
+			ServiceType:          item.ServiceType,
+			Model:                item.Model,
+			Calls:                item.Calls,
+			Tokens:               item.Tokens,
+			Credits:              item.Credits,
+			TokenPricePerMillion: s.tokenPriceForModel(item.ServiceType, item.Model),
 		})
 	}
 	return result, nil
+}
+
+func (s *TeamService) tokenPriceForModel(serviceType string, modelName string) float64 {
+	serviceType = strings.TrimSpace(serviceType)
+	modelName = strings.TrimSpace(modelName)
+	if serviceType == "" || modelName == "" {
+		return 0
+	}
+
+	var configs []models.AIServiceConfig
+	if err := s.db.Where("user_id = ? AND service_type = ? AND is_active = ?", 0, serviceType, true).
+		Order("priority DESC, created_at DESC").
+		Find(&configs).Error; err != nil {
+		return 0
+	}
+
+	normalizedTarget := strings.ToLower(modelName)
+	for _, cfg := range configs {
+		for _, model := range cfg.Model {
+			if strings.EqualFold(strings.TrimSpace(model), modelName) {
+				return cfg.TokenPricePerMillion
+			}
+		}
+	}
+	for _, cfg := range configs {
+		for _, model := range cfg.Model {
+			normalizedModel := strings.ToLower(strings.TrimSpace(model))
+			if normalizedModel != "" && strings.Contains(normalizedTarget, normalizedModel) {
+				return cfg.TokenPricePerMillion
+			}
+		}
+	}
+	return 0
 }
 
 func (s *TeamService) latestModelActivity(userID uint) (string, *time.Time, error) {

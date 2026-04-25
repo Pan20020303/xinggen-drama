@@ -23,33 +23,35 @@ func NewAIService(db *gorm.DB, log *logger.Logger) *AIService {
 }
 
 type CreateAIConfigRequest struct {
-	ServiceType   string            `json:"service_type" binding:"required,oneof=text image video"`
-	Name          string            `json:"name" binding:"required,min=1,max=100"`
-	Provider      string            `json:"provider" binding:"required"`
-	BaseURL       string            `json:"base_url" binding:"required,url"`
-	APIKey        string            `json:"api_key" binding:"required"`
-	Model         models.ModelField `json:"model" binding:"required"`
-	CreditCost    int               `json:"credit_cost"`
-	Endpoint      string            `json:"endpoint"`
-	QueryEndpoint string            `json:"query_endpoint"`
-	Priority      int               `json:"priority"`
-	IsDefault     bool              `json:"is_default"`
-	Settings      string            `json:"settings"`
+	ServiceType          string            `json:"service_type" binding:"required,oneof=text image video"`
+	Name                 string            `json:"name" binding:"required,min=1,max=100"`
+	Provider             string            `json:"provider" binding:"required"`
+	BaseURL              string            `json:"base_url" binding:"required,url"`
+	APIKey               string            `json:"api_key" binding:"required"`
+	Model                models.ModelField `json:"model" binding:"required"`
+	CreditCost           int               `json:"credit_cost"`
+	TokenPricePerMillion float64           `json:"token_price_per_million"`
+	Endpoint             string            `json:"endpoint"`
+	QueryEndpoint        string            `json:"query_endpoint"`
+	Priority             int               `json:"priority"`
+	IsDefault            bool              `json:"is_default"`
+	Settings             string            `json:"settings"`
 }
 
 type UpdateAIConfigRequest struct {
-	Name          string             `json:"name" binding:"omitempty,min=1,max=100"`
-	Provider      string             `json:"provider"`
-	BaseURL       string             `json:"base_url" binding:"omitempty,url"`
-	APIKey        string             `json:"api_key"`
-	Model         *models.ModelField `json:"model"`
-	CreditCost    *int               `json:"credit_cost"`
-	Endpoint      string             `json:"endpoint"`
-	QueryEndpoint string             `json:"query_endpoint"`
-	Priority      *int               `json:"priority"`
-	IsDefault     bool               `json:"is_default"`
-	IsActive      bool               `json:"is_active"`
-	Settings      string             `json:"settings"`
+	Name                 string             `json:"name" binding:"omitempty,min=1,max=100"`
+	Provider             string             `json:"provider"`
+	BaseURL              string             `json:"base_url" binding:"omitempty,url"`
+	APIKey               string             `json:"api_key"`
+	Model                *models.ModelField `json:"model"`
+	CreditCost           *int               `json:"credit_cost"`
+	TokenPricePerMillion *float64           `json:"token_price_per_million"`
+	Endpoint             string             `json:"endpoint"`
+	QueryEndpoint        string             `json:"query_endpoint"`
+	Priority             *int               `json:"priority"`
+	IsDefault            bool               `json:"is_default"`
+	IsActive             bool               `json:"is_active"`
+	Settings             string             `json:"settings"`
 }
 
 type TestConnectionRequest struct {
@@ -70,6 +72,9 @@ func (s *AIService) CreateConfig(req *CreateAIConfigRequest, userIDs ...uint) (*
 	}
 	if req.CreditCost < 0 {
 		return nil, errors.New("credit_cost must be >= 0")
+	}
+	if req.TokenPricePerMillion < 0 {
+		return nil, errors.New("token_price_per_million must be >= 0")
 	}
 	// 根据 provider 和 service_type 自动设置 endpoint
 	endpoint := req.Endpoint
@@ -145,6 +150,12 @@ func (s *AIService) CreateConfig(req *CreateAIConfigRequest, userIDs ...uint) (*
 		CreditCost: func() int {
 			if userID == 0 {
 				return req.CreditCost
+			}
+			return 0
+		}(),
+		TokenPricePerMillion: func() float64 {
+			if userID == 0 {
+				return req.TokenPricePerMillion
 			}
 			return 0
 		}(),
@@ -272,6 +283,13 @@ func (s *AIService) UpdatePlatformConfig(configID uint, req *UpdateAIConfigReque
 			return nil, errors.New("credit_cost must be >= 0")
 		}
 		updates["credit_cost"] = *req.CreditCost
+	}
+	if req.TokenPricePerMillion != nil {
+		if *req.TokenPricePerMillion < 0 {
+			tx.Rollback()
+			return nil, errors.New("token_price_per_million must be >= 0")
+		}
+		updates["token_price_per_million"] = *req.TokenPricePerMillion
 	}
 	if req.Priority != nil {
 		updates["priority"] = *req.Priority
@@ -410,6 +428,15 @@ func (s *AIService) UpdateConfig(configID uint, req *UpdateAIConfigRequest, user
 		// Pricing is platform-defined. Ignore credit_cost updates for user configs.
 		if config.UserID == 0 {
 			updates["credit_cost"] = *req.CreditCost
+		}
+	}
+	if req.TokenPricePerMillion != nil {
+		if *req.TokenPricePerMillion < 0 {
+			tx.Rollback()
+			return nil, errors.New("token_price_per_million must be >= 0")
+		}
+		if config.UserID == 0 {
+			updates["token_price_per_million"] = *req.TokenPricePerMillion
 		}
 	}
 	if req.Priority != nil {

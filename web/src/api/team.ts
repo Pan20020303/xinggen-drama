@@ -66,6 +66,7 @@ export interface TeamModelUsage {
   calls: number
   tokens: number
   credits: number
+  token_price_per_million: number
 }
 
 export interface TeamUsageLog {
