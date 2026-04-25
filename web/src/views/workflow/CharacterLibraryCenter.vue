@@ -77,6 +77,7 @@
             <div class="asset-actions">
               <el-button size="small" @click="openAsset(getAssetPreviewUrl(item))">查看</el-button>
               <el-button size="small" :icon="Edit" @click="openRenameDialog(item)">重命名</el-button>
+              <el-button v-if="canShareToTeam(item)" size="small" type="primary" plain @click="openShareDialog(item)">加入团队</el-button>
               <el-button size="small" type="danger" plain @click="deleteItem(item.id)">删除</el-button>
             </div>
           </div>
@@ -112,6 +113,28 @@
           <el-button type="primary" :loading="renaming" @click="submitRename">保存</el-button>
         </template>
       </el-dialog>
+
+      <el-dialog v-model="shareDialogVisible" title="添加到团队素材库" width="420px">
+        <el-form label-position="top" @submit.prevent>
+          <el-form-item label="目标团队">
+            <el-select v-model="shareTargetTeamId" class="share-team-select" placeholder="请选择团队">
+              <el-option
+                v-for="membership in writableTeamMemberships"
+                :key="membership.team_id"
+                :label="membership.team?.name || `团队 #${membership.team_id}`"
+                :value="membership.team_id"
+              />
+            </el-select>
+          </el-form-item>
+          <p v-if="sharingAsset" class="share-tip">
+            将「{{ sharingAsset.name }}」复制到团队素材库，个人素材会继续保留。
+          </p>
+        </el-form>
+        <template #footer>
+          <el-button @click="shareDialogVisible = false">取消</el-button>
+          <el-button type="primary" :loading="sharingToTeam" @click="submitShareToTeam">确认添加</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
@@ -130,19 +153,26 @@ import { getImageUrl, getVideoUrl } from '@/utils/image'
 const loading = ref(false)
 const uploading = ref(false)
 const renaming = ref(false)
+const sharingToTeam = ref(false)
 const items = ref<Asset[]>([])
 const total = ref(0)
 const activeTab = ref<AssetType>('image')
 const uploadInputRef = ref<HTMLInputElement | null>(null)
 const renameDialogVisible = ref(false)
+const shareDialogVisible = ref(false)
 const editingAsset = ref<Asset | null>(null)
+const sharingAsset = ref<Asset | null>(null)
 const selectedScope = ref('personal')
 const teamMemberships = ref<TeamMember[]>([])
+const shareTargetTeamId = ref<number>()
 const selectedTeamId = computed(() => {
   if (!selectedScope.value.startsWith('team:')) return undefined
   const id = Number(selectedScope.value.slice(5))
   return Number.isFinite(id) ? id : undefined
 })
+const writableTeamMemberships = computed(() =>
+  teamMemberships.value.filter((membership) => membership.role !== 'viewer')
+)
 
 const assetTypeLabelMap: Record<AssetType, string> = {
   image: '图片',
@@ -258,6 +288,53 @@ const openRenameDialog = (item: Asset) => {
   editingAsset.value = item
   renameForm.name = item.name
   renameDialogVisible.value = true
+}
+
+const canShareToTeam = (item: Asset) =>
+  selectedScope.value === 'personal' && !item.team_id && writableTeamMemberships.value.length > 0
+
+const openShareDialog = (item: Asset) => {
+  if (writableTeamMemberships.value.length === 0) {
+    ElMessage.warning('暂无可写入的团队，请先创建或加入团队')
+    return
+  }
+  sharingAsset.value = item
+  shareTargetTeamId.value = writableTeamMemberships.value[0]?.team_id
+  shareDialogVisible.value = true
+}
+
+const submitShareToTeam = async () => {
+  const asset = sharingAsset.value
+  if (!asset || !shareTargetTeamId.value) {
+    ElMessage.warning('请选择目标团队')
+    return
+  }
+
+  sharingToTeam.value = true
+  try {
+    await assetAPI.createAsset({
+      team_id: shareTargetTeamId.value,
+      name: asset.name,
+      description: asset.description,
+      type: asset.type,
+      category: asset.category,
+      url: asset.url,
+      thumbnail_url: asset.thumbnail_url,
+      local_path: asset.local_path,
+      file_size: asset.file_size,
+      mime_type: asset.mime_type,
+      width: asset.width,
+      height: asset.height,
+      duration: asset.duration,
+      format: asset.format
+    })
+    shareDialogVisible.value = false
+    ElMessage.success('已添加到团队素材库')
+  } catch (error: any) {
+    ElMessage.error(error?.message || '添加到团队素材库失败')
+  } finally {
+    sharingToTeam.value = false
+  }
 }
 
 const submitRename = async () => {
@@ -388,6 +465,17 @@ onMounted(async () => {
 
 .scope-select {
   width: 180px;
+}
+
+.share-team-select {
+  width: 100%;
+}
+
+.share-tip {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .hidden-file-input {
