@@ -2648,17 +2648,17 @@ onBeforeUnmount(() => {
 
 .shared-grid {
   display: grid;
-  gap: 6px;
+  gap: 2px;
 }
 
 .masonry-grid {
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
   grid-auto-flow: dense;
 }
 
 .video-grid {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-flow: dense;
 }
 
@@ -2666,7 +2666,7 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   border: 0;
-  border-radius: 12px;
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
 }
@@ -2683,10 +2683,10 @@ onBeforeUnmount(() => {
 .media-image {
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 10;
-  min-height: 180px;
-  max-height: 460px;
-  border-radius: 12px;
+  aspect-ratio: 16 / 9;
+  min-height: 0;
+  max-height: none;
+  border-radius: 6px;
   object-fit: cover;
 }
 
@@ -2707,12 +2707,12 @@ onBeforeUnmount(() => {
 .group-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  gap: 2px;
 }
 
 .group-image {
   width: 100%;
-  border-radius: 10px;
+  border-radius: 6px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
   cursor: pointer;
@@ -2793,7 +2793,7 @@ onBeforeUnmount(() => {
   aspect-ratio: 16 / 9;
   background: #000;
   display: block;
-  border-radius: 12px;
+  border-radius: 6px;
   object-fit: cover;
 }
 
@@ -2891,6 +2891,18 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1200px) {
   .tool-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .masonry-grid,
+  .video-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .masonry-grid,
+  .video-grid {
     grid-template-columns: 1fr;
   }
 }
