@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">Team Workspace</p>
         <h1>团队协作空间</h1>
-        <p class="subtitle">邀请成员加入团队，共享素材与项目制作上下文。</p>
+        <p class="subtitle">邀请成员加入团队，共享素材，并追踪团队的模型调用与制作产出。</p>
       </div>
       <el-button type="primary" size="large" @click="createDialogVisible = true">创建团队</el-button>
     </header>
@@ -58,51 +58,142 @@
             <el-button text type="primary" @click="copyInviteLink">复制</el-button>
           </div>
 
-          <div class="member-toolbar">
-            <h3>团队成员</h3>
-            <el-tag>{{ members.length }} 人</el-tag>
+          <div class="summary-grid">
+            <div class="summary-card">
+              <span>今日调用</span>
+              <strong>{{ formatNumber(analyticsSummary?.today_calls) }}</strong>
+            </div>
+            <div class="summary-card">
+              <span>今日 Token</span>
+              <strong>{{ formatNumber(analyticsSummary?.today_tokens) }}</strong>
+            </div>
+            <div class="summary-card">
+              <span>本月消耗</span>
+              <strong>{{ formatNumber(analyticsSummary?.month_credits) }} 积分</strong>
+            </div>
+            <div class="summary-card">
+              <span>成员素材</span>
+              <strong>{{ formatNumber(analyticsSummary?.asset_count) }}</strong>
+            </div>
           </div>
 
-          <el-table :data="members" v-loading="membersLoading" class="member-table">
-            <el-table-column label="成员">
-              <template #default="{ row }">
-                <div class="member-cell">
-                  <span class="member-avatar">{{ row.user?.email?.slice(0, 1).toUpperCase() || 'U' }}</span>
-                  <span>{{ row.user?.email || `用户 #${row.user_id}` }}</span>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="角色" width="180">
-              <template #default="{ row }">
-                <el-select
-                  v-if="canEditMember(row)"
-                  :model-value="row.role"
-                  size="small"
-                  @change="(role) => handleRoleChange(row, role)"
-                >
-                  <el-option label="管理员" value="admin" />
-                  <el-option label="成员" value="member" />
-                  <el-option label="只读" value="viewer" />
+          <el-tabs v-model="activeTab" class="team-tabs">
+            <el-tab-pane label="成员用量" name="members">
+              <el-table :data="memberAnalytics" v-loading="membersLoading" class="member-table">
+                <el-table-column label="成员" min-width="240">
+                  <template #default="{ row }">
+                    <button class="member-cell member-cell-button" type="button" @click="openMemberAssets(row)">
+                      <span class="member-avatar">{{ memberInitial(row.member) }}</span>
+                      <span>
+                        <strong>{{ row.member.user?.email || `用户 #${row.member.user_id}` }}</strong>
+                        <small>点击头像查看素材</small>
+                      </span>
+                    </button>
+                  </template>
+                </el-table-column>
+                <el-table-column label="角色" width="160">
+                  <template #default="{ row }">
+                    <el-select
+                      v-if="canEditMember(row.member)"
+                      :model-value="row.member.role"
+                      size="small"
+                      @change="(role) => handleRoleChange(row.member, role)"
+                    >
+                      <el-option label="管理员" value="admin" />
+                      <el-option label="成员" value="member" />
+                      <el-option label="只读" value="viewer" />
+                    </el-select>
+                    <el-tag v-else>{{ roleLabel(row.member.role) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="today_calls" label="今日调用" width="110" />
+                <el-table-column prop="month_calls" label="本月调用" width="110" />
+                <el-table-column label="本月 Token" width="130">
+                  <template #default="{ row }">{{ formatNumber(row.month_tokens) }}</template>
+                </el-table-column>
+                <el-table-column label="本月积分" width="110">
+                  <template #default="{ row }">{{ formatNumber(row.month_credits) }}</template>
+                </el-table-column>
+                <el-table-column prop="asset_count" label="素材数" width="90" />
+                <el-table-column label="最近模型" min-width="160">
+                  <template #default="{ row }">{{ row.recent_model || '暂无' }}</template>
+                </el-table-column>
+                <el-table-column label="最后活跃" width="170">
+                  <template #default="{ row }">{{ formatDate(row.last_active_at) }}</template>
+                </el-table-column>
+                <el-table-column label="操作" width="100">
+                  <template #default="{ row }">
+                    <el-button
+                      text
+                      type="danger"
+                      :disabled="!canRemoveMember(row.member)"
+                      @click="removeMember(row.member)"
+                    >
+                      移除
+                    </el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+
+            <el-tab-pane label="调用记录" name="usage">
+              <div class="usage-toolbar">
+                <el-select v-model="usageFilters.member_id" clearable placeholder="全部成员" style="width: 220px" @change="loadUsageLogs">
+                  <el-option
+                    v-for="row in memberAnalytics"
+                    :key="row.member.id"
+                    :label="row.member.user?.email || `用户 #${row.member.user_id}`"
+                    :value="row.member.id"
+                  />
                 </el-select>
-                <el-tag v-else>{{ roleLabel(row.role) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="加入时间" width="180">
-              <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
-            </el-table-column>
-            <el-table-column label="操作" width="120">
-              <template #default="{ row }">
-                <el-button
-                  text
-                  type="danger"
-                  :disabled="!canRemoveMember(row)"
-                  @click="removeMember(row)"
-                >
-                  移除
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+                <el-select v-model="usageFilters.service_type" clearable placeholder="全部类型" style="width: 150px" @change="loadUsageLogs">
+                  <el-option label="图片" value="image" />
+                  <el-option label="视频" value="video" />
+                  <el-option label="文本" value="text" />
+                </el-select>
+                <el-button :loading="usageLoading" @click="loadUsageLogs">刷新</el-button>
+              </div>
+              <el-table :data="usageLogs" v-loading="usageLoading">
+                <el-table-column label="时间" width="170">
+                  <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
+                </el-table-column>
+                <el-table-column label="成员" min-width="210">
+                  <template #default="{ row }">{{ row.user?.email || `用户 #${row.user_id}` }}</template>
+                </el-table-column>
+                <el-table-column label="类型" width="90">
+                  <template #default="{ row }">
+                    <el-tag :type="resourceTagType(row.resource_type)">{{ resourceLabel(row.resource_type) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="模型" min-width="180">
+                  <template #default="{ row }">{{ row.model || '-' }}</template>
+                </el-table-column>
+                <el-table-column label="Token" width="110">
+                  <template #default="{ row }">{{ formatNumber(row.tokens) }}</template>
+                </el-table-column>
+                <el-table-column label="积分" width="90">
+                  <template #default="{ row }">{{ formatNumber(row.credits) }}</template>
+                </el-table-column>
+                <el-table-column label="状态" width="110">
+                  <template #default="{ row }">{{ statusLabel(row.status) }}</template>
+                </el-table-column>
+                <el-table-column label="提示词/说明" min-width="280">
+                  <template #default="{ row }">
+                    <span class="prompt-preview">{{ row.prompt || '-' }}</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <div class="pagination-row">
+                <el-pagination
+                  layout="total, prev, pager, next"
+                  :total="usagePagination.total"
+                  :page-size="usagePagination.page_size"
+                  :current-page="usagePagination.page"
+                  @current-change="handleUsagePageChange"
+                />
+              </div>
+            </el-tab-pane>
+          </el-tabs>
         </template>
         <el-empty v-else description="选择或创建一个团队开始协作" />
       </section>
@@ -126,6 +217,22 @@
         <el-button type="primary" :disabled="!canSubmitCreateTeam" :loading="creating" @click="createTeam">创建</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="assetDrawerVisible" :title="assetDrawerTitle" size="520px">
+      <el-skeleton v-if="assetLoading" :rows="5" animated />
+      <el-empty v-else-if="memberAssets.length === 0" description="这个成员还没有素材" />
+      <div v-else class="asset-grid">
+        <article v-for="asset in memberAssets" :key="asset.id" class="asset-card">
+          <img v-if="asset.type === 'image'" :src="assetPreview(asset)" :alt="asset.name" />
+          <video v-else-if="asset.type === 'video'" :src="asset.url" :poster="asset.thumbnail_url" controls />
+          <div v-else class="audio-card">音频素材</div>
+          <div class="asset-meta">
+            <strong>{{ asset.name }}</strong>
+            <span>{{ asset.type }} · {{ formatDate(asset.created_at) }}</span>
+          </div>
+        </article>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -133,20 +240,38 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { teamAPI, type Team, type TeamMember, type TeamRole } from '../../api/team'
+import {
+  teamAPI,
+  type Team,
+  type TeamMember,
+  type TeamMemberAnalytics,
+  type TeamRole,
+  type TeamUsageLog,
+  type TeamUsageSummary
+} from '../../api/team'
+import type { Asset } from '../../types/asset'
 
 const route = useRoute()
 const router = useRouter()
 
 const loading = ref(false)
 const membersLoading = ref(false)
+const usageLoading = ref(false)
+const assetLoading = ref(false)
 const creating = ref(false)
 const joining = ref(false)
 const createDialogVisible = ref(false)
+const assetDrawerVisible = ref(false)
+const activeTab = ref('members')
 const memberships = ref<TeamMember[]>([])
 const members = ref<TeamMember[]>([])
+const memberAnalytics = ref<TeamMemberAnalytics[]>([])
+const usageLogs = ref<TeamUsageLog[]>([])
+const memberAssets = ref<Asset[]>([])
+const analyticsSummary = ref<TeamUsageSummary>()
 const selectedTeamId = ref<number>()
 const selectedTeam = ref<Team>()
+const selectedAssetMember = ref<TeamMemberAnalytics>()
 const latestInviteLink = ref('')
 const createNameError = ref('')
 const pendingInviteCode = computed(() => {
@@ -154,8 +279,14 @@ const pendingInviteCode = computed(() => {
   return typeof code === 'string' ? code : ''
 })
 const createForm = reactive({ name: '' })
+const usageFilters = reactive<{ member_id?: number; service_type?: string }>({})
+const usagePagination = reactive({ page: 1, page_size: 20, total: 0 })
 const LAN_INVITE_HOST = '192.168.110.246'
 const canSubmitCreateTeam = computed(() => createForm.name.trim().length > 0 && !creating.value)
+const assetDrawerTitle = computed(() => {
+  const email = selectedAssetMember.value?.member.user?.email || '成员'
+  return `${email} 的素材`
+})
 
 const selectedMembership = computed(() => memberships.value.find((item) => item.team_id === selectedTeamId.value))
 const canManageSelectedTeam = computed(() => {
@@ -182,14 +313,39 @@ async function selectTeam(teamId: number) {
   latestInviteLink.value = ''
   membersLoading.value = true
   try {
-    const [team, teamMembers] = await Promise.all([
+    const [team, teamMembers, summary, analytics] = await Promise.all([
       teamAPI.getTeam(teamId),
-      teamAPI.listMembers(teamId)
+      teamAPI.listMembers(teamId),
+      teamAPI.getAnalyticsSummary(teamId),
+      teamAPI.getMemberAnalytics(teamId)
     ])
     selectedTeam.value = team
     members.value = teamMembers
+    analyticsSummary.value = summary
+    memberAnalytics.value = analytics
+    usagePagination.page = 1
+    await loadUsageLogs()
   } finally {
     membersLoading.value = false
+  }
+}
+
+async function loadUsageLogs() {
+  if (!selectedTeamId.value) return
+  usageLoading.value = true
+  try {
+    const result = await teamAPI.listUsageLogs(selectedTeamId.value, {
+      member_id: usageFilters.member_id,
+      service_type: usageFilters.service_type,
+      page: usagePagination.page,
+      page_size: usagePagination.page_size
+    })
+    usageLogs.value = result.items
+    usagePagination.total = result.pagination.total
+    usagePagination.page = result.pagination.page
+    usagePagination.page_size = result.pagination.page_size
+  } finally {
+    usageLoading.value = false
   }
 }
 
@@ -266,6 +422,24 @@ async function removeMember(member: TeamMember) {
   await selectTeam(selectedTeamId.value)
 }
 
+async function openMemberAssets(row: TeamMemberAnalytics) {
+  if (!selectedTeamId.value) return
+  selectedAssetMember.value = row
+  assetDrawerVisible.value = true
+  assetLoading.value = true
+  try {
+    const result = await teamAPI.listMemberAssets(selectedTeamId.value, row.member.id, { page: 1, page_size: 80 })
+    memberAssets.value = result.items
+  } finally {
+    assetLoading.value = false
+  }
+}
+
+function handleUsagePageChange(page: number) {
+  usagePagination.page = page
+  loadUsageLogs()
+}
+
 function canEditMember(member: TeamMember) {
   if (!canManageSelectedTeam.value || member.role === 'owner') return false
   const currentRole = selectedMembership.value?.role
@@ -291,7 +465,43 @@ function roleLabel(role: TeamRole) {
   }[role]
 }
 
-function formatDate(value: string) {
+function resourceLabel(type: string) {
+  return {
+    image: '图片',
+    video: '视频',
+    text: '文本'
+  }[type] || type
+}
+
+function resourceTagType(type: string) {
+  if (type === 'video') return 'success'
+  if (type === 'text') return 'warning'
+  return 'primary'
+}
+
+function statusLabel(status?: string) {
+  return {
+    pending: '等待中',
+    processing: '生成中',
+    completed: '成功',
+    failed: '失败'
+  }[status || ''] || status || '-'
+}
+
+function memberInitial(member: TeamMember) {
+  return member.user?.email?.slice(0, 1).toUpperCase() || 'U'
+}
+
+function assetPreview(asset: Asset) {
+  return asset.thumbnail_url || asset.url
+}
+
+function formatNumber(value?: number | null) {
+  return Number(value || 0).toLocaleString()
+}
+
+function formatDate(value?: string) {
+  if (!value) return '暂无'
   return new Date(value).toLocaleString()
 }
 </script>
@@ -311,7 +521,7 @@ function formatDate(value: string) {
 .team-detail-card {
   border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 24px;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.86);
   box-shadow: 0 18px 50px rgba(15, 23, 42, 0.06);
   backdrop-filter: blur(20px);
 }
@@ -365,7 +575,7 @@ h1 {
 
 .team-layout {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -375,8 +585,9 @@ h1 {
 }
 
 .section-title,
-.member-toolbar,
-.detail-header {
+.detail-header,
+.usage-toolbar,
+.pagination-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -414,20 +625,25 @@ h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   border-radius: 14px;
   background: linear-gradient(135deg, #0ea5e9, #2563eb);
   color: #fff;
   font-weight: 800;
 }
 
-.meta {
+.meta,
+.member-cell span,
+.asset-meta {
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
 .meta small,
-.detail-header p {
+.detail-header p,
+.member-cell small,
+.asset-meta span {
   color: #64748b;
 }
 
@@ -444,14 +660,110 @@ h1 {
   word-break: break-all;
 }
 
-.member-toolbar {
-  margin: 22px 0 12px;
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 8px;
+}
+
+.summary-card {
+  padding: 16px;
+  border: 1px solid rgba(14, 165, 233, 0.14);
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ffffff, #f0f9ff);
+}
+
+.summary-card span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.summary-card strong {
+  display: block;
+  margin-top: 8px;
+  color: #0f172a;
+  font-size: 24px;
+}
+
+.team-tabs {
+  margin-top: 14px;
 }
 
 .member-cell {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.member-cell-button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.member-cell-button:hover strong {
+  color: #0ea5e9;
+}
+
+.usage-toolbar {
+  justify-content: flex-start;
+  margin-bottom: 14px;
+}
+
+.prompt-preview {
+  display: inline-block;
+  max-width: 520px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pagination-row {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.asset-card {
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 18px;
+  background: #fff;
+}
+
+.asset-card img,
+.asset-card video,
+.audio-card {
+  width: 100%;
+  height: 150px;
+  display: block;
+  object-fit: cover;
+  background: #eef2f7;
+}
+
+.audio-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+}
+
+.asset-meta {
+  padding: 10px 12px 12px;
+}
+
+@media (max-width: 1100px) {
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 960px) {

@@ -178,6 +178,86 @@ func (h *TeamHandler) RemoveMember(c *gin.Context) {
 	response.Success(c, gin.H{"deleted": true})
 }
 
+func (h *TeamHandler) GetAnalyticsSummary(c *gin.Context) {
+	userID, teamID, ok := h.getUserAndTeamID(c)
+	if !ok {
+		return
+	}
+
+	summary, err := h.teamService.GetAnalyticsSummary(userID, teamID)
+	if err != nil {
+		h.handleTeamError(c, err, "获取团队用量概览失败")
+		return
+	}
+	response.Success(c, summary)
+}
+
+func (h *TeamHandler) GetMemberAnalytics(c *gin.Context) {
+	userID, teamID, ok := h.getUserAndTeamID(c)
+	if !ok {
+		return
+	}
+
+	items, err := h.teamService.ListMemberAnalytics(userID, teamID)
+	if err != nil {
+		h.handleTeamError(c, err, "获取成员用量失败")
+		return
+	}
+	response.Success(c, items)
+}
+
+func (h *TeamHandler) ListUsageLogs(c *gin.Context) {
+	userID, teamID, ok := h.getUserAndTeamID(c)
+	if !ok {
+		return
+	}
+
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	filters := services.TeamUsageLogFilters{
+		ServiceType: c.Query("service_type"),
+		Page:        page,
+		PageSize:    pageSize,
+	}
+	if value := c.Query("member_id"); value != "" {
+		id, err := strconv.ParseUint(value, 10, 32)
+		if err != nil {
+			response.BadRequest(c, "无效的成员ID")
+			return
+		}
+		memberID := uint(id)
+		filters.MemberID = &memberID
+	}
+
+	items, total, err := h.teamService.ListUsageLogs(userID, teamID, filters)
+	if err != nil {
+		h.handleTeamError(c, err, "获取调用记录失败")
+		return
+	}
+	response.SuccessWithPagination(c, items, total, page, pageSize)
+}
+
+func (h *TeamHandler) ListMemberAssets(c *gin.Context) {
+	userID, teamID, ok := h.getUserAndTeamID(c)
+	if !ok {
+		return
+	}
+	memberID, ok := parseUintParam(c, "member_id")
+	if !ok {
+		response.BadRequest(c, "无效的成员ID")
+		return
+	}
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "40"))
+
+	items, total, err := h.teamService.ListMemberAssets(userID, teamID, memberID, c.Query("type"), page, pageSize)
+	if err != nil {
+		h.handleTeamError(c, err, "获取成员素材失败")
+		return
+	}
+	response.SuccessWithPagination(c, items, total, page, pageSize)
+}
+
 func (h *TeamHandler) getUserAndTeamID(c *gin.Context) (uint, uint, bool) {
 	userID, err := tenant.GetUserID(c)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -44,6 +45,48 @@ type JoinTeamRequest struct {
 
 type UpdateTeamMemberRoleRequest struct {
 	Role models.TeamRole `json:"role" binding:"required"`
+}
+
+type TeamUsageSummary struct {
+	TodayCalls   int64 `json:"today_calls"`
+	TodayTokens  int64 `json:"today_tokens"`
+	MonthTokens  int64 `json:"month_tokens"`
+	MonthCredits int64 `json:"month_credits"`
+	AssetCount   int64 `json:"asset_count"`
+}
+
+type TeamMemberAnalytics struct {
+	Member       models.TeamMember `json:"member"`
+	TodayCalls   int64             `json:"today_calls"`
+	MonthCalls   int64             `json:"month_calls"`
+	MonthTokens  int64             `json:"month_tokens"`
+	MonthCredits int64             `json:"month_credits"`
+	AssetCount   int64             `json:"asset_count"`
+	RecentModel  string            `json:"recent_model"`
+	LastActiveAt *time.Time        `json:"last_active_at,omitempty"`
+}
+
+type TeamUsageLogFilters struct {
+	MemberID    *uint
+	ServiceType string
+	Page        int
+	PageSize    int
+}
+
+type TeamUsageLog struct {
+	ID           string       `json:"id"`
+	UserID       uint         `json:"user_id"`
+	User         *models.User `json:"user,omitempty"`
+	ResourceType string       `json:"resource_type"`
+	ResourceID   uint         `json:"resource_id,omitempty"`
+	Provider     string       `json:"provider,omitempty"`
+	Model        string       `json:"model,omitempty"`
+	Prompt       string       `json:"prompt,omitempty"`
+	Status       string       `json:"status,omitempty"`
+	Tokens       int          `json:"tokens,omitempty"`
+	Credits      int          `json:"credits,omitempty"`
+	ReferenceID  string       `json:"reference_id,omitempty"`
+	CreatedAt    time.Time    `json:"created_at"`
 }
 
 func (s *TeamService) CreateTeam(userID uint, req *CreateTeamRequest) (*models.Team, error) {
@@ -262,6 +305,245 @@ func (s *TeamService) CanUseTeamAssets(userID uint, teamID uint, write bool) err
 	return nil
 }
 
+func (s *TeamService) GetAnalyticsSummary(userID uint, teamID uint) (*TeamUsageSummary, error) {
+	memberIDs, _, err := s.teamMemberUserIDs(userID, teamID)
+	if err != nil {
+		return nil, err
+	}
+
+	todayStart, monthStart := dayAndMonthStart()
+	todayCalls, err := s.countGenerationCalls(memberIDs, todayStart)
+	if err != nil {
+		return nil, err
+	}
+	todayTokens, err := s.sumTransactionTokens(memberIDs, todayStart)
+	if err != nil {
+		return nil, err
+	}
+	monthTokens, err := s.sumTransactionTokens(memberIDs, monthStart)
+	if err != nil {
+		return nil, err
+	}
+	monthCredits, err := s.sumConsumedCredits(memberIDs, monthStart)
+	if err != nil {
+		return nil, err
+	}
+
+	var assetCount int64
+	if err := s.db.Model(&models.Asset{}).Where("user_id IN ?", memberIDs).Count(&assetCount).Error; err != nil {
+		return nil, err
+	}
+
+	return &TeamUsageSummary{
+		TodayCalls:   todayCalls,
+		TodayTokens:  todayTokens,
+		MonthTokens:  monthTokens,
+		MonthCredits: monthCredits,
+		AssetCount:   assetCount,
+	}, nil
+}
+
+func (s *TeamService) ListMemberAnalytics(userID uint, teamID uint) ([]TeamMemberAnalytics, error) {
+	_, members, err := s.teamMemberUserIDs(userID, teamID)
+	if err != nil {
+		return nil, err
+	}
+
+	todayStart, monthStart := dayAndMonthStart()
+	items := make([]TeamMemberAnalytics, 0, len(members))
+	for _, member := range members {
+		ids := []uint{member.UserID}
+		todayCalls, err := s.countGenerationCalls(ids, todayStart)
+		if err != nil {
+			return nil, err
+		}
+		monthCalls, err := s.countGenerationCalls(ids, monthStart)
+		if err != nil {
+			return nil, err
+		}
+		monthTokens, err := s.sumTransactionTokens(ids, monthStart)
+		if err != nil {
+			return nil, err
+		}
+		monthCredits, err := s.sumConsumedCredits(ids, monthStart)
+		if err != nil {
+			return nil, err
+		}
+
+		var assetCount int64
+		if err := s.db.Model(&models.Asset{}).Where("user_id = ?", member.UserID).Count(&assetCount).Error; err != nil {
+			return nil, err
+		}
+		recentModel, lastActiveAt, err := s.latestModelActivity(member.UserID)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, TeamMemberAnalytics{
+			Member:       member,
+			TodayCalls:   todayCalls,
+			MonthCalls:   monthCalls,
+			MonthTokens:  monthTokens,
+			MonthCredits: monthCredits,
+			AssetCount:   assetCount,
+			RecentModel:  recentModel,
+			LastActiveAt: lastActiveAt,
+		})
+	}
+	return items, nil
+}
+
+func (s *TeamService) ListUsageLogs(userID uint, teamID uint, filters TeamUsageLogFilters) ([]TeamUsageLog, int64, error) {
+	memberIDs, members, err := s.teamMemberUserIDs(userID, teamID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if filters.MemberID != nil {
+		selectedUserID, ok := memberUserIDByMembershipID(members, *filters.MemberID)
+		if !ok {
+			return nil, 0, ErrTeamNotFound
+		}
+		memberIDs = []uint{selectedUserID}
+	}
+
+	userByID := memberUserMap(members)
+	refIDs := make([]string, 0)
+	logs := make([]TeamUsageLog, 0, 120)
+	serviceType := strings.TrimSpace(filters.ServiceType)
+
+	if serviceType == "" || serviceType == "image" {
+		var images []models.ImageGeneration
+		if err := s.db.Where("user_id IN ?", memberIDs).Order("created_at DESC").Limit(120).Find(&images).Error; err != nil {
+			return nil, 0, err
+		}
+		for _, item := range images {
+			ref := derefString(item.BillingRefID)
+			if ref != "" {
+				refIDs = append(refIDs, ref)
+			}
+			logs = append(logs, TeamUsageLog{
+				ID:           fmt.Sprintf("image-%d", item.ID),
+				UserID:       item.UserID,
+				User:         userByID[item.UserID],
+				ResourceType: "image",
+				ResourceID:   item.ID,
+				Provider:     item.Provider,
+				Model:        item.Model,
+				Prompt:       item.Prompt,
+				Status:       string(item.Status),
+				ReferenceID:  ref,
+				CreatedAt:    item.CreatedAt,
+			})
+		}
+	}
+
+	if serviceType == "" || serviceType == "video" {
+		var videos []models.VideoGeneration
+		if err := s.db.Where("user_id IN ?", memberIDs).Order("created_at DESC").Limit(120).Find(&videos).Error; err != nil {
+			return nil, 0, err
+		}
+		for _, item := range videos {
+			ref := derefString(item.BillingRefID)
+			if ref != "" {
+				refIDs = append(refIDs, ref)
+			}
+			logs = append(logs, TeamUsageLog{
+				ID:           fmt.Sprintf("video-%d", item.ID),
+				UserID:       item.UserID,
+				User:         userByID[item.UserID],
+				ResourceType: "video",
+				ResourceID:   item.ID,
+				Provider:     item.Provider,
+				Model:        item.Model,
+				Prompt:       item.Prompt,
+				Status:       string(item.Status),
+				ReferenceID:  ref,
+				CreatedAt:    item.CreatedAt,
+			})
+		}
+	}
+
+	if serviceType == "" || serviceType == "text" {
+		var txns []models.CreditTransaction
+		if err := s.db.Where("user_id IN ? AND service_type = ?", memberIDs, "text").Order("created_at DESC").Limit(120).Find(&txns).Error; err != nil {
+			return nil, 0, err
+		}
+		for _, txn := range txns {
+			logs = append(logs, TeamUsageLog{
+				ID:           fmt.Sprintf("text-%d", txn.ID),
+				UserID:       txn.UserID,
+				User:         userByID[txn.UserID],
+				ResourceType: "text",
+				Model:        derefString(txn.Model),
+				Prompt:       derefString(txn.Description),
+				Status:       "completed",
+				Tokens:       derefInt(txn.TotalTokens),
+				Credits:      consumedAmount(txn.Amount),
+				ReferenceID:  derefString(txn.ReferenceID),
+				CreatedAt:    txn.CreatedAt,
+			})
+		}
+	}
+
+	usageByRef, err := s.usageByBillingRefs(refIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range logs {
+		if logs[i].ReferenceID == "" {
+			continue
+		}
+		if usage, ok := usageByRef[logs[i].ReferenceID]; ok {
+			logs[i].Tokens = usage.Tokens
+			logs[i].Credits = usage.Credits
+		}
+	}
+
+	sort.Slice(logs, func(i, j int) bool {
+		return logs[i].CreatedAt.After(logs[j].CreatedAt)
+	})
+
+	page, pageSize := normalizePagination(filters.Page, filters.PageSize)
+	total := int64(len(logs))
+	start := (page - 1) * pageSize
+	if start >= len(logs) {
+		return []TeamUsageLog{}, total, nil
+	}
+	end := start + pageSize
+	if end > len(logs) {
+		end = len(logs)
+	}
+	return logs[start:end], total, nil
+}
+
+func (s *TeamService) ListMemberAssets(userID uint, teamID uint, memberID uint, assetType string, page int, pageSize int) ([]models.Asset, int64, error) {
+	if err := s.requireTeamManager(userID, teamID); err != nil {
+		return nil, 0, err
+	}
+
+	var member models.TeamMember
+	if err := s.db.Where("id = ? AND team_id = ?", memberID, teamID).First(&member).Error; err != nil {
+		return nil, 0, ErrTeamNotFound
+	}
+
+	page, pageSize = normalizePagination(page, pageSize)
+	query := s.db.Model(&models.Asset{}).Where("user_id = ?", member.UserID)
+	if strings.TrimSpace(assetType) != "" {
+		query = query.Where("type = ?", strings.TrimSpace(assetType))
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var assets []models.Asset
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&assets).Error; err != nil {
+		return nil, 0, err
+	}
+	return assets, total, nil
+}
+
 func (s *TeamService) requireMember(userID uint, teamID uint) (*models.TeamMember, error) {
 	var member models.TeamMember
 	if err := s.db.Where("team_id = ? AND user_id = ?", teamID, userID).First(&member).Error; err != nil {
@@ -282,6 +564,162 @@ func (s *TeamService) requireTeamManager(userID uint, teamID uint) error {
 		return ErrTeamForbidden
 	}
 	return nil
+}
+
+func (s *TeamService) teamMemberUserIDs(userID uint, teamID uint) ([]uint, []models.TeamMember, error) {
+	if err := s.requireTeamManager(userID, teamID); err != nil {
+		return nil, nil, err
+	}
+
+	var members []models.TeamMember
+	if err := s.db.Preload("User").Where("team_id = ?", teamID).
+		Order("CASE role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'member' THEN 3 ELSE 4 END, created_at ASC").
+		Find(&members).Error; err != nil {
+		return nil, nil, err
+	}
+	ids := make([]uint, 0, len(members))
+	for _, member := range members {
+		ids = append(ids, member.UserID)
+	}
+	return ids, members, nil
+}
+
+func (s *TeamService) countGenerationCalls(userIDs []uint, since time.Time) (int64, error) {
+	var imageCount int64
+	if err := s.db.Model(&models.ImageGeneration{}).Where("user_id IN ? AND created_at >= ?", userIDs, since).Count(&imageCount).Error; err != nil {
+		return 0, err
+	}
+	var videoCount int64
+	if err := s.db.Model(&models.VideoGeneration{}).Where("user_id IN ? AND created_at >= ?", userIDs, since).Count(&videoCount).Error; err != nil {
+		return 0, err
+	}
+	return imageCount + videoCount, nil
+}
+
+func (s *TeamService) sumTransactionTokens(userIDs []uint, since time.Time) (int64, error) {
+	var total int64
+	err := s.db.Model(&models.CreditTransaction{}).
+		Where("user_id IN ? AND created_at >= ?", userIDs, since).
+		Select("COALESCE(SUM(COALESCE(total_tokens, 0)), 0)").
+		Scan(&total).Error
+	return total, err
+}
+
+func (s *TeamService) sumConsumedCredits(userIDs []uint, since time.Time) (int64, error) {
+	var total int64
+	err := s.db.Model(&models.CreditTransaction{}).
+		Where("user_id IN ? AND created_at >= ?", userIDs, since).
+		Select("COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0)").
+		Scan(&total).Error
+	return total, err
+}
+
+func (s *TeamService) latestModelActivity(userID uint) (string, *time.Time, error) {
+	var latestImage models.ImageGeneration
+	imageErr := s.db.Where("user_id = ?", userID).Order("created_at DESC").First(&latestImage).Error
+	if imageErr != nil && !errors.Is(imageErr, gorm.ErrRecordNotFound) {
+		return "", nil, imageErr
+	}
+
+	var latestVideo models.VideoGeneration
+	videoErr := s.db.Where("user_id = ?", userID).Order("created_at DESC").First(&latestVideo).Error
+	if videoErr != nil && !errors.Is(videoErr, gorm.ErrRecordNotFound) {
+		return "", nil, videoErr
+	}
+
+	if imageErr == nil && (videoErr != nil || latestImage.CreatedAt.After(latestVideo.CreatedAt)) {
+		createdAt := latestImage.CreatedAt
+		return latestImage.Model, &createdAt, nil
+	}
+	if videoErr == nil {
+		createdAt := latestVideo.CreatedAt
+		return latestVideo.Model, &createdAt, nil
+	}
+	return "", nil, nil
+}
+
+type usageAggregate struct {
+	Tokens  int
+	Credits int
+}
+
+func (s *TeamService) usageByBillingRefs(refIDs []string) (map[string]usageAggregate, error) {
+	result := make(map[string]usageAggregate)
+	if len(refIDs) == 0 {
+		return result, nil
+	}
+
+	var txns []models.CreditTransaction
+	if err := s.db.Where("reference_id IN ?", uniqueStrings(refIDs)).Find(&txns).Error; err != nil {
+		return nil, err
+	}
+	for _, txn := range txns {
+		ref := derefString(txn.ReferenceID)
+		if ref == "" {
+			continue
+		}
+		usage := result[ref]
+		usage.Tokens += derefInt(txn.TotalTokens)
+		usage.Credits += consumedAmount(txn.Amount)
+		result[ref] = usage
+	}
+	return result, nil
+}
+
+func dayAndMonthStart() (time.Time, time.Time) {
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	return todayStart, monthStart
+}
+
+func memberUserMap(members []models.TeamMember) map[uint]*models.User {
+	result := make(map[uint]*models.User, len(members))
+	for i := range members {
+		if members[i].User != nil {
+			result[members[i].UserID] = members[i].User
+		}
+	}
+	return result
+}
+
+func memberUserIDByMembershipID(members []models.TeamMember, memberID uint) (uint, bool) {
+	for _, member := range members {
+		if member.ID == memberID {
+			return member.UserID, true
+		}
+	}
+	return 0, false
+}
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	return result
+}
+
+func derefInt(value *int) int {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
+func consumedAmount(amount int) int {
+	if amount < 0 {
+		return -amount
+	}
+	return 0
 }
 
 func canInviteAs(role models.TeamRole) bool {

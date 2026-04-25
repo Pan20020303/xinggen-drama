@@ -1,4 +1,5 @@
 import request from '../utils/request'
+import type { Asset } from '../types/asset'
 
 export type TeamRole = 'owner' | 'admin' | 'member' | 'viewer'
 
@@ -39,6 +40,51 @@ export interface TeamInvite {
   created_at: string
 }
 
+export interface TeamUsageSummary {
+  today_calls: number
+  today_tokens: number
+  month_tokens: number
+  month_credits: number
+  asset_count: number
+}
+
+export interface TeamMemberAnalytics {
+  member: TeamMember
+  today_calls: number
+  month_calls: number
+  month_tokens: number
+  month_credits: number
+  asset_count: number
+  recent_model?: string
+  last_active_at?: string
+}
+
+export interface TeamUsageLog {
+  id: string
+  user_id: number
+  user?: TeamUser
+  resource_type: 'image' | 'video' | 'text' | string
+  resource_id?: number
+  provider?: string
+  model?: string
+  prompt?: string
+  status?: string
+  tokens?: number
+  credits?: number
+  reference_id?: string
+  created_at: string
+}
+
+export interface PaginationResult<T> {
+  items: T[]
+  pagination: {
+    page: number
+    page_size: number
+    total: number
+    total_pages: number
+  }
+}
+
 export const teamAPI = {
   listTeams() {
     return request.get<TeamMember[]>('/teams')
@@ -70,5 +116,21 @@ export const teamAPI = {
 
   removeMember(teamId: number, memberId: number) {
     return request.delete(`/teams/${teamId}/members/${memberId}`)
+  },
+
+  getAnalyticsSummary(teamId: number) {
+    return request.get<TeamUsageSummary>(`/teams/${teamId}/analytics/summary`)
+  },
+
+  getMemberAnalytics(teamId: number) {
+    return request.get<TeamMemberAnalytics[]>(`/teams/${teamId}/analytics/members`)
+  },
+
+  listUsageLogs(teamId: number, params?: { member_id?: number; service_type?: string; page?: number; page_size?: number }) {
+    return request.get<PaginationResult<TeamUsageLog>>(`/teams/${teamId}/usage-logs`, { params })
+  },
+
+  listMemberAssets(teamId: number, memberId: number, params?: { type?: string; page?: number; page_size?: number }) {
+    return request.get<PaginationResult<Asset>>(`/teams/${teamId}/members/${memberId}/assets`, { params })
   }
 }
