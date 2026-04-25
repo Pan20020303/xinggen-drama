@@ -204,8 +204,8 @@
 
             <el-form-item class="panel-section model-section" label="模型">
               <button type="button" class="model-select-card" @click="showModelDrawer = true">
-                <span class="model-select-icon" :style="{ background: getModelAccent(currentModelConfig) }">
-                  {{ getModelInitial(currentModelConfig) }}
+                <span class="model-select-icon" :class="getModelIconClass(currentModelConfig)">
+                  <span class="provider-icon-shape" aria-hidden="true"></span>
                 </span>
                 <span class="model-select-copy">
                   <strong>{{ currentModelConfig.label }}</strong>
@@ -545,8 +545,8 @@
             :class="{ 'is-active': model.id === form.model }"
             @click="selectModel(model)"
           >
-            <span class="model-row-icon" :style="{ background: getModelAccent(model) }">
-              {{ getModelInitial(model) }}
+            <span class="model-row-icon" :class="getModelIconClass(model)">
+              <span class="provider-icon-shape" aria-hidden="true"></span>
             </span>
             <span class="model-row-copy">
               <strong>
@@ -853,10 +853,15 @@ const getModelSubtitle = (model: VideoToolModelConfig) => {
   return parts.join(' · ')
 }
 
-const getModelInitial = (model: VideoToolModelConfig) => {
-  const displayName = getModelDisplayName(model)
-  return displayName.slice(0, 1).toUpperCase()
+const getModelIconKind = (model: VideoToolModelConfig) => {
+  const normalized = model.id.toLowerCase()
+  const provider = model.provider.toLowerCase()
+  if (normalized.includes('wan') || provider.includes('aliyun') || provider.includes('dashscope')) return 'wan'
+  if (normalized.includes('seedance') || normalized.includes('doubao-seedance') || provider.includes('doubao') || provider.includes('volc')) return 'seedance'
+  return 'default'
 }
+
+const getModelIconClass = (model: VideoToolModelConfig) => `is-${getModelIconKind(model)}`
 
 const getModelAccent = (model: VideoToolModelConfig) => {
   const provider = model.provider.toLowerCase()
@@ -2085,14 +2090,44 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  font-weight: 900;
+  position: relative;
+  overflow: hidden;
+  background: #29313a;
 }
 
 .model-select-icon {
   width: 42px;
   height: 42px;
   border-radius: 13px;
+}
+
+.provider-icon-shape {
+  position: relative;
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.model-select-icon.is-seedance .provider-icon-shape,
+.model-row-icon.is-seedance .provider-icon-shape {
+  background:
+    linear-gradient(#2f83ff, #2f83ff) 0 9px / 4px 12px no-repeat,
+    linear-gradient(#2f83ff, #2f83ff) 6px 4px / 4px 17px no-repeat,
+    linear-gradient(#39e2c0, #39e2c0) 12px 12px / 4px 9px no-repeat,
+    linear-gradient(#3aa5ff, #3aa5ff) 18px 6px / 4px 15px no-repeat;
+  border-radius: 2px;
+}
+
+.model-select-icon.is-wan .provider-icon-shape,
+.model-row-icon.is-wan .provider-icon-shape {
+  background: conic-gradient(from 20deg, #8b5cf6, #3b82f6, #a855f7, #8b5cf6);
+  clip-path: polygon(50% 0, 62% 35%, 98% 20%, 76% 52%, 100% 82%, 62% 70%, 50% 100%, 38% 70%, 0 82%, 24% 52%, 2% 20%, 38% 35%);
+}
+
+.model-select-icon.is-default .provider-icon-shape,
+.model-row-icon.is-default .provider-icon-shape {
+  border-radius: 50%;
+  background: linear-gradient(135deg, #14b8a6, #64748b);
 }
 
 .model-select-copy {
