@@ -810,7 +810,7 @@ func (s *VideoGenerationService) updateVideoGenError(videoGenID uint, errorMsg s
 
 	if err := s.db.Model(&models.VideoGeneration{}).Where("id = ?", videoGenID).Updates(map[string]interface{}{
 		"status":    models.VideoStatusFailed,
-		"error_msg": errorMsg,
+		"error_msg": normalizeVideoGenerationError(errorMsg),
 	}).Error; err != nil {
 		s.log.Errorw("Failed to update video generation error", "error", err, "id", videoGenID)
 	}
@@ -821,6 +821,18 @@ func (s *VideoGenerationService) updateVideoGenError(videoGenID uint, errorMsg s
 			s.log.Warnw("Failed to refund video generation billing", "error", err, "billing_ref_id", *videoGen.BillingRefID, "id", videoGenID)
 		}
 	}
+}
+
+func normalizeVideoGenerationError(errorMsg string) string {
+	trimmed := strings.TrimSpace(errorMsg)
+	lowered := strings.ToLower(trimmed)
+	if strings.Contains(lowered, "inappropriate content") ||
+		strings.Contains(lowered, "sensitive content") ||
+		strings.Contains(lowered, "content policy") ||
+		strings.Contains(lowered, "risk control") {
+		return "生成结果触发了供应商内容安全拦截。请调整提示词或参考图，避免血腥、暴力、色情、未成年人、真实人物敏感描写等内容后重试。原始错误：" + trimmed
+	}
+	return trimmed
 }
 
 func (s *VideoGenerationService) getVideoClient(userID uint, provider string, modelName string) (video.VideoClient, error) {

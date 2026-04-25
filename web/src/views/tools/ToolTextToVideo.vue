@@ -1204,8 +1204,22 @@ const resolveVideoStatus = (item: Asset | VideoGeneration) => ('status' in item 
 const isGeneratedVideo = (item: Asset | VideoGeneration): item is VideoGeneration => 'status' in item
 const isFailedGeneratedVideo = (item: Asset | VideoGeneration): item is VideoGeneration =>
   isGeneratedVideo(item) && item.status === 'failed'
+const formatVideoErrorMessage = (message?: string) => {
+  const raw = message?.trim()
+  if (!raw) return '视频生成失败，请检查模型配置后重试'
+  const lowered = raw.toLowerCase()
+  if (
+    lowered.includes('inappropriate content') ||
+    lowered.includes('sensitive content') ||
+    lowered.includes('content policy') ||
+    lowered.includes('risk control')
+  ) {
+    return '生成结果触发了供应商内容安全拦截。请调整提示词或参考图，避免血腥、暴力、色情、未成年人、真实人物敏感描写等内容后重试。'
+  }
+  return raw
+}
 const resolveVideoError = (item: Asset | VideoGeneration) =>
-  isGeneratedVideo(item) ? item.error_msg?.trim() || '视频生成失败，请检查模型配置后重试' : ''
+  isGeneratedVideo(item) ? formatVideoErrorMessage(item.error_msg) : ''
 const parseJsonArray = <T,>(value?: string): T[] => {
   if (!value) return []
   try {
