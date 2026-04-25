@@ -339,13 +339,11 @@
                 <article
                   v-if="item.kind === 'asset'"
                   class="media-card media-card--image"
+                  @click="openImagePreview(getImageUrl(item.asset))"
                 >
-                  <el-image
+                  <img
                     :src="getImageUrl(item.asset)"
-                    fit="cover"
                     class="media-image"
-                    :preview-src-list="[getImageUrl(item.asset)]"
-                    preview-teleported
                     @error="markAssetImageBroken(item.asset)"
                   />
                   <div class="media-overlay-actions">
@@ -359,13 +357,11 @@
                 <article
                   v-else-if="item.kind === 'generated'"
                   class="media-card media-card--image"
+                  @click="openImagePreview(getImageUrl(item.image))"
                 >
-                  <el-image
+                  <img
                     :src="getImageUrl(item.image)"
-                    fit="cover"
                     class="media-image"
-                    :preview-src-list="[getImageUrl(item.image)]"
-                    preview-teleported
                     @error="markGeneratedImageBroken(item.image)"
                   />
                   <div class="media-overlay-actions">
@@ -400,30 +396,41 @@
             </div>
 
             <div v-else-if="activeMediaTab === 'video'" class="shared-grid video-grid">
-              <article v-for="video in displayVideoItems" :key="String(video.id)" class="media-card media-card--video">
-                <video v-if="hasVideo(video)" :src="getVideoUrl(video)" class="media-video" controls preload="metadata" />
+              <article v-for="video in displayVideoItems" :key="String(video.id)" class="media-card media-card--video" @click="openVideoDetail(video)">
+                <video
+                  v-if="hasVideo(video)"
+                  :src="getVideoUrl(video)"
+                  class="media-video"
+                  muted
+                  playsinline
+                  loop
+                  preload="metadata"
+                  @mouseenter="playPreviewVideo"
+                  @mouseleave="pausePreviewVideo"
+                />
                 <div v-else class="media-video placeholder">{{ resolveVideoStatus(video) }}</div>
                 <div v-if="isFailedGeneratedVideo(video)" class="media-error-message">
                   {{ resolveVideoError(video) }}
                 </div>
+                <span class="media-status-pill">{{ resolveVideoStatus(video) }}</span>
                 <div class="media-card-footer">
                   <span class="media-meta">{{ formatTime(video.created_at) }}</span>
                   <div class="media-inline-actions">
                     <el-button size="small" @click="openVideoDetail(video)">详情</el-button>
-                    <el-button v-if="isAssetVideo(video)" size="small" circle @click="toggleFavorite(video as Asset)">
+                    <el-button v-if="isAssetVideo(video)" size="small" circle @click.stop="toggleFavorite(video as Asset)">
                       <el-icon><Star /></el-icon>
                     </el-button>
                     <el-button
                       v-if="isCurrentModelReferenceToVideo && hasVideo(video)"
                       size="small"
-                      @click="useVideoAsReference(video)"
+                      @click.stop="useVideoAsReference(video)"
                     >
                       用作参考视频
                     </el-button>
                     <el-button
                       v-if="!importedVideoIds.has(String(video.id)) && resolveVideoStatus(video) === '已完成'"
                       size="small"
-                      @click="importGeneratedVideo(video as VideoGeneration)"
+                      @click.stop="importGeneratedVideo(video as VideoGeneration)"
                     >
                       加入素材库
                     </el-button>
@@ -634,9 +641,10 @@
               :key="reference.key"
               type="button"
               class="video-reference-item"
-              @click="openImagePreview(reference.url)"
+              @click="!isReferenceVideoUrl(reference.url) && openImagePreview(reference.url)"
             >
-              <img :src="reference.url" />
+              <video v-if="isReferenceVideoUrl(reference.url)" :src="reference.url" muted controls preload="metadata" />
+              <img v-else :src="reference.url" />
               <span>{{ reference.label }}</span>
               <small v-if="reference.alias">{{ reference.alias }}</small>
             </button>
@@ -980,6 +988,15 @@ const displayImageItems = computed<DisplayItem[]>(() => {
   return [...generated, ...assets]
 })
 
+const imagePreviewUrls = computed(() => {
+  const urls = displayImageItems.value.flatMap((item) => {
+    if (item.kind === 'asset') return [getImageUrl(item.asset)]
+    if (item.kind === 'generated') return [getImageUrl(item.image)]
+    return item.images.map((image) => getImageUrl(image))
+  })
+  return Array.from(new Set(urls.filter(Boolean)))
+})
+
 const displayVideoItems = computed<(Asset | VideoGeneration)[]>(() => {
   if (onlyProcessing.value) {
     return processingVideos.value
@@ -1097,11 +1114,23 @@ const resetForm = () => {
 const openReferencePicker = () => referenceInputRef.value?.click()
 const openImagePreview = (url: string) => {
   if (!url) return
+  const urls = imagePreviewUrls.value.length > 0 ? imagePreviewUrls.value : [url]
+  const initialIndex = Math.max(urls.indexOf(url), 0)
   ElImageViewer({
-    urlList: [url],
-    initialIndex: 0,
+    urlList: urls,
+    initialIndex,
     teleported: true
   })
+}
+const playPreviewVideo = (event: MouseEvent) => {
+  const video = event.currentTarget as HTMLVideoElement | null
+  if (!video) return
+  video.play().catch(() => undefined)
+}
+const pausePreviewVideo = (event: MouseEvent) => {
+  const video = event.currentTarget as HTMLVideoElement | null
+  if (!video) return
+  video.pause()
 }
 const handleReferenceSlotClick = (index: number) => {
   activeReferenceSlot.value = index
@@ -1261,6 +1290,7 @@ const formatVideoErrorMessage = (message?: string) => {
 }
 const resolveVideoError = (item: Asset | VideoGeneration) =>
   isGeneratedVideo(item) ? formatVideoErrorMessage(item.error_msg) : ''
+const isReferenceVideoUrl = (url: string) => /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(url)
 const parseJsonArray = <T,>(value?: string): T[] => {
   if (!value) return []
   try {
@@ -2596,7 +2626,8 @@ onBeforeUnmount(() => {
   text-align: left;
 }
 
-.video-reference-item img {
+.video-reference-item img,
+.video-reference-item video {
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 10px;
@@ -2617,24 +2648,27 @@ onBeforeUnmount(() => {
 
 .shared-grid {
   display: grid;
-  gap: 16px;
+  gap: 6px;
 }
 
 .masonry-grid {
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   align-items: start;
+  grid-auto-flow: dense;
 }
 
 .video-grid {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-auto-flow: dense;
 }
 
 .media-card {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 20px;
-  background: #fff;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
 }
 
 .media-card--image {
@@ -2643,18 +2677,24 @@ onBeforeUnmount(() => {
 }
 
 .media-card--group {
-  padding: 12px;
+  padding: 0;
 }
 
 .media-image {
-  aspect-ratio: auto;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
   min-height: 180px;
-  max-height: 420px;
+  max-height: 460px;
+  border-radius: 12px;
+  object-fit: cover;
 }
 
 .media-overlay-actions {
   position: absolute;
-  inset: auto 12px 12px 12px;
+  inset: auto 8px 8px 8px;
+  display: flex;
+  gap: 6px;
   opacity: 0;
   transition: opacity 0.2s;
   justify-content: flex-end;
@@ -2667,12 +2707,14 @@ onBeforeUnmount(() => {
 .group-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
 }
 
 .group-image {
-  border-radius: 12px;
+  width: 100%;
+  border-radius: 10px;
   aspect-ratio: 16 / 9;
+  object-fit: cover;
   cursor: pointer;
 }
 
@@ -2693,7 +2735,49 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 4px 0;
+}
+
+.media-card--video {
+  cursor: pointer;
+}
+
+.media-card--video .media-card-footer {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 28px 8px 8px;
+  color: #fff;
+  background: linear-gradient(180deg, transparent, rgba(15, 23, 42, 0.76));
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.media-card--video:hover .media-card-footer {
+  opacity: 1;
+}
+
+.media-card--video .media-meta {
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.38);
+}
+
+.media-status-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.62);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.media-card--video:hover .media-status-pill {
+  opacity: 1;
 }
 
 .media-error-message {
@@ -2709,6 +2793,8 @@ onBeforeUnmount(() => {
   aspect-ratio: 16 / 9;
   background: #000;
   display: block;
+  border-radius: 12px;
+  object-fit: cover;
 }
 
 .placeholder,
