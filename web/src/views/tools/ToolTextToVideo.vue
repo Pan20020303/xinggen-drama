@@ -649,6 +649,14 @@
     >
       <div v-if="selectedVideoDetail" class="video-detail-panel">
         <button class="video-detail-close" type="button" @click="showVideoDetailDialog = false">关闭</button>
+        <button
+          v-if="hasVideo(selectedVideoDetail)"
+          class="video-detail-download"
+          type="button"
+          @click="downloadDetailVideo(selectedVideoDetail)"
+        >
+          下载视频
+        </button>
         <video
           v-if="hasVideo(selectedVideoDetail)"
           :src="getVideoUrl(selectedVideoDetail)"
@@ -661,6 +669,7 @@
             <h3>基础信息</h3>
             <el-button
               v-if="hasVideo(selectedVideoDetail)"
+              class="video-detail-inline-download"
               type="primary"
               size="small"
               plain
@@ -2664,18 +2673,35 @@ onBeforeUnmount(() => {
   gap: 24px;
 }
 
-.video-detail-close {
+.video-detail-close,
+.video-detail-download {
   position: absolute;
   top: 18px;
-  right: 18px;
   z-index: 2;
-  height: 34px;
-  padding: 0 14px;
+  height: 40px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #e5e7eb;
+  border-radius: 12px;
   cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+}
+
+.video-detail-close {
+  right: 18px;
+  background: #111827;
+  color: #fff;
+}
+
+.video-detail-download {
+  right: 92px;
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  color: #fff;
+}
+
+.video-detail-inline-download {
+  display: none;
 }
 
 .video-detail-preview {
