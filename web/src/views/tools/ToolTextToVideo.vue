@@ -2676,7 +2676,7 @@ onBeforeUnmount(() => {
 .video-detail-close,
 .video-detail-download {
   position: absolute;
-  top: 18px;
+  top: -52px;
   z-index: 2;
   height: 40px;
   padding: 0 16px;
@@ -2689,13 +2689,13 @@ onBeforeUnmount(() => {
 }
 
 .video-detail-close {
-  right: 18px;
+  right: 0;
   background: #111827;
   color: #fff;
 }
 
 .video-detail-download {
-  right: 92px;
+  right: 86px;
   background: linear-gradient(135deg, #0ea5e9, #2563eb);
   color: #fff;
 }
