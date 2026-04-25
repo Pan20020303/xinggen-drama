@@ -48,7 +48,7 @@
               <h2>{{ selectedTeam.name }}</h2>
               <p>团队所有者：{{ selectedTeam.owner?.email || `用户 #${selectedTeam.owner_id}` }}</p>
             </div>
-            <el-button type="primary" plain :disabled="!canManageSelectedTeam" @click="createInvite">
+            <el-button class="invite-action-btn" type="primary" :disabled="!canManageSelectedTeam" @click="createInvite">
               生成邀请链接
             </el-button>
           </div>
@@ -79,7 +79,7 @@
 
           <el-tabs v-model="activeTab" class="team-tabs">
             <el-tab-pane label="成员用量" name="members">
-              <el-table :data="memberAnalytics" v-loading="membersLoading" class="member-table">
+              <el-table :data="pagedMemberAnalytics" v-loading="membersLoading" class="member-table">
                 <el-table-column label="成员" min-width="240">
                   <template #default="{ row }">
                     <button class="member-cell member-cell-button" type="button" @click="openMemberAssets(row)">
@@ -138,6 +138,15 @@
                   </template>
                 </el-table-column>
               </el-table>
+              <div class="pagination-row member-pagination-row">
+                <el-pagination
+                  v-model:current-page="memberPagination.page"
+                  v-model:page-size="memberPagination.page_size"
+                  :total="memberAnalytics.length"
+                  :page-sizes="[5, 10, 20, 50]"
+                  layout="total, sizes, prev, pager, next"
+                />
+              </div>
             </el-tab-pane>
 
             <el-tab-pane label="调用记录" name="usage">
@@ -320,6 +329,7 @@ const pendingInviteCode = computed(() => {
 })
 const createForm = reactive({ name: '' })
 const usageFilters = reactive<{ member_id?: number; service_type?: string }>({})
+const memberPagination = reactive({ page: 1, page_size: 10 })
 const usagePagination = reactive({ page: 1, page_size: 20, total: 0 })
 const LAN_INVITE_HOST = '192.168.110.246'
 const canSubmitCreateTeam = computed(() => createForm.name.trim().length > 0 && !creating.value)
@@ -332,6 +342,10 @@ const selectedMembership = computed(() => memberships.value.find((item) => item.
 const canManageSelectedTeam = computed(() => {
   const role = selectedMembership.value?.role
   return role === 'owner' || role === 'admin'
+})
+const pagedMemberAnalytics = computed(() => {
+  const start = (memberPagination.page - 1) * memberPagination.page_size
+  return memberAnalytics.value.slice(start, start + memberPagination.page_size)
 })
 
 onMounted(loadTeams)
@@ -363,6 +377,7 @@ async function selectTeam(teamId: number) {
     members.value = teamMembers
     analyticsSummary.value = summary
     memberAnalytics.value = analytics
+    memberPagination.page = 1
     usagePagination.page = 1
     await loadUsageLogs()
   } finally {
@@ -700,6 +715,31 @@ h1 {
   word-break: break-all;
 }
 
+.invite-action-btn {
+  min-width: 128px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0ea5e9, #0284c7);
+  color: #fff;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 10px 24px rgba(14, 165, 233, 0.24);
+}
+
+.invite-action-btn:hover {
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+  color: #fff;
+}
+
+.invite-action-btn.is-disabled,
+.invite-action-btn.is-disabled:hover {
+  background: #dbeafe;
+  color: #2563eb;
+  box-shadow: none;
+  opacity: 0.95;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -780,6 +820,11 @@ h1 {
 .pagination-row {
   justify-content: flex-end;
   margin-top: 14px;
+}
+
+.member-pagination-row {
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .asset-grid {
