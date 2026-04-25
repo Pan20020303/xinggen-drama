@@ -65,7 +65,7 @@ func NewAliyunWanxClient(baseURL, apiKey, model, endpoint, queryEndpoint string)
 	}
 
 	return &AliyunWanxClient{
-		BaseURL:       strings.TrimRight(baseURL, "/"),
+		BaseURL:       normalizeAliyunWanxBaseURL(baseURL),
 		APIKey:        apiKey,
 		Model:         model,
 		Endpoint:      endpoint,
@@ -74,6 +74,17 @@ func NewAliyunWanxClient(baseURL, apiKey, model, endpoint, queryEndpoint string)
 			Timeout: 300 * time.Second,
 		},
 	}
+}
+
+func normalizeAliyunWanxBaseURL(baseURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if strings.HasSuffix(base, "/api/v") {
+		return base + "1"
+	}
+	if base == "" {
+		return "https://dashscope.aliyuncs.com/api/v1"
+	}
+	return base
 }
 
 func (c *AliyunWanxClient) buildTaskStatusPath(taskID string) string {
@@ -92,14 +103,21 @@ func isAliyunWanxR2VModel(model string) bool {
 	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "r2v")
 }
 
-func aliyunWanxReferenceMediaType(url string, index int) string {
+func aliyunWanxReferenceMediaType(url string, index int, isR2V bool) string {
 	normalized := strings.ToLower(strings.TrimSpace(url))
-	if strings.HasPrefix(normalized, "data:video/") ||
+	isVideo := strings.HasPrefix(normalized, "data:video/") ||
 		strings.Contains(normalized, ".mp4") ||
 		strings.Contains(normalized, ".mov") ||
 		strings.Contains(normalized, ".webm") ||
 		strings.Contains(normalized, ".mkv") ||
-		strings.Contains(normalized, ".avi") {
+		strings.Contains(normalized, ".avi")
+	if isR2V {
+		if isVideo {
+			return "reference_video"
+		}
+		return "reference_image"
+	}
+	if isVideo {
 		return "first_clip"
 	}
 	if index == 1 {
@@ -130,9 +148,14 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 	}
 	reqBody.Input.Prompt = prompt
 
+	isR2V := isAliyunWanxR2VModel(model)
 	if imageURL != "" {
+		mediaType := "first_frame"
+		if isR2V {
+			mediaType = aliyunWanxReferenceMediaType(imageURL, 0, true)
+		}
 		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
-			Type: "first_frame",
+			Type: mediaType,
 			URL:  imageURL,
 		})
 	}
@@ -148,13 +171,12 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			URL:  options.LastFrameURL,
 		})
 	}
-	isR2V := isAliyunWanxR2VModel(model)
 	for index, refURL := range options.ReferenceImageURLs {
 		refURL = strings.TrimSpace(refURL)
 		if refURL == "" {
 			continue
 		}
-		mediaType := aliyunWanxReferenceMediaType(refURL, index)
+		mediaType := aliyunWanxReferenceMediaType(refURL, index, isR2V)
 		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
 			Type: mediaType,
 			URL:  refURL,
@@ -207,7 +229,7 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("API error (status %d): %s [POST %s]", resp.StatusCode, string(body), endpoint)
 	}
 
 	var result aliyunWanxResponse

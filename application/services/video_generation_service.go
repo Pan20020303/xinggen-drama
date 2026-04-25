@@ -412,12 +412,16 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 	// 濡傛灉鏄湰鍦板浘鐗囷紝杞崲涓篵ase64
 	imageURL := ""
 	if videoGen.ImageURL != nil {
-		base64Image, err := s.convertImageToBase64(*videoGen.ImageURL)
-		if err != nil {
-			s.log.Warnw("Failed to convert image to base64, using original URL", "error", err)
+		if isVideoReferenceURL(*videoGen.ImageURL) {
 			imageURL = *videoGen.ImageURL
 		} else {
-			imageURL = base64Image
+			base64Image, err := s.convertImageToBase64(*videoGen.ImageURL)
+			if err != nil {
+				s.log.Warnw("Failed to convert image to base64, using original URL", "error", err)
+				imageURL = *videoGen.ImageURL
+			} else {
+				imageURL = base64Image
+			}
 		}
 	}
 
