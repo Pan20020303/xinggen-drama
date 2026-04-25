@@ -1,5 +1,5 @@
 <template>
-  <nav class="floating-quick-nav" aria-label="快捷导航">
+  <nav v-if="!shouldHideQuickNav" class="floating-quick-nav" aria-label="快捷导航">
     <button
       v-for="item in items"
       :key="item.key"
@@ -40,6 +40,7 @@ const currentProjectId = computed(() => {
 const isProjectContext = computed(() => {
   return Boolean(currentProjectId.value) && route.path.startsWith('/dramas/')
 })
+const shouldHideQuickNav = computed(() => route.path.startsWith('/tools'))
 
 const currentProjectSection = computed(() => {
   const queryTab = typeof route.query.tab === 'string' ? route.query.tab : ''
