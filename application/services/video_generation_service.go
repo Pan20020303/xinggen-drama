@@ -40,6 +40,7 @@ const (
 func isVideoReferenceURL(url string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(url))
 	return strings.HasPrefix(normalized, "data:video/") ||
+		strings.HasPrefix(normalized, "file://") ||
 		strings.Contains(normalized, ".mp4") ||
 		strings.Contains(normalized, ".mov") ||
 		strings.Contains(normalized, ".webm") ||
@@ -391,7 +392,7 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 					var base64Images []string
 					for _, imgURL := range imageURLs {
 						if isVideoReferenceURL(imgURL) {
-							base64Images = append(base64Images, imgURL)
+							base64Images = append(base64Images, s.prepareVideoReferenceURL(imgURL))
 							continue
 						}
 						base64Img, err := s.convertImageToBase64(imgURL)
@@ -413,7 +414,7 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 	imageURL := ""
 	if videoGen.ImageURL != nil {
 		if isVideoReferenceURL(*videoGen.ImageURL) {
-			imageURL = *videoGen.ImageURL
+			imageURL = s.prepareVideoReferenceURL(*videoGen.ImageURL)
 		} else {
 			base64Image, err := s.convertImageToBase64(*videoGen.ImageURL)
 			if err != nil {
@@ -1060,6 +1061,36 @@ func (s *VideoGenerationService) DeleteVideoGeneration(userID uint, id uint) err
 	return s.db.Where("id = ? AND user_id = ?", id, userID).Delete(&models.VideoGeneration{}).Error
 }
 
+func (s *VideoGenerationService) prepareVideoReferenceURL(rawURL string) string {
+	if s.localStorage == nil {
+		return rawURL
+	}
+	relativePath := staticRelativePath(rawURL)
+	if relativePath == "" {
+		return rawURL
+	}
+	return "file://" + s.localStorage.GetAbsolutePath(relativePath)
+}
+
+func staticRelativePath(rawURL string) string {
+	if strings.Contains(rawURL, "/static/") {
+		parts := strings.Split(rawURL, "/static/")
+		if len(parts) == 2 {
+			return strings.TrimLeft(parts[1], "/")
+		}
+	}
+	if strings.HasPrefix(rawURL, "static/") {
+		return strings.TrimPrefix(rawURL, "static/")
+	}
+	if !strings.HasPrefix(rawURL, "http://") &&
+		!strings.HasPrefix(rawURL, "https://") &&
+		!strings.HasPrefix(rawURL, "data:") &&
+		!strings.HasPrefix(rawURL, "file://") {
+		return strings.TrimLeft(rawURL, "/")
+	}
+	return ""
+}
+
 // convertImageToBase64 灏嗗浘鐗囪浆鎹负base64鏍煎紡
 // 浼樺厛浣跨敤鏈湴瀛樺偍鐨勫浘鐗囷紝濡傛灉娌℃湁鍒欎娇鐢║RL
 func (s *VideoGenerationService) convertImageToBase64(imageURL string) (string, error) {
@@ -1073,17 +1104,7 @@ func (s *VideoGenerationService) convertImageToBase64(imageURL string) (string, 
 
 	// Prefer local storage so reference images uploaded through this app can be encoded with a size guard.
 	if s.localStorage != nil {
-		var relativePath string
-
-		if strings.Contains(imageURL, "/static/") {
-			parts := strings.Split(imageURL, "/static/")
-			if len(parts) == 2 {
-				relativePath = parts[1]
-			}
-		} else if !strings.HasPrefix(imageURL, "http://") && !strings.HasPrefix(imageURL, "https://") {
-			relativePath = imageURL
-		}
-
+		relativePath := staticRelativePath(imageURL)
 		if relativePath != "" {
 			absPath := s.localStorage.GetAbsolutePath(relativePath)
 

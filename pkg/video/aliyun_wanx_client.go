@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -54,6 +57,19 @@ type aliyunWanxResponse struct {
 		Code       string `json:"code"`
 		Message    string `json:"message"`
 	} `json:"output"`
+}
+
+type aliyunWanxUploadPolicy struct {
+	Data struct {
+		UploadHost          string `json:"upload_host"`
+		UploadDir           string `json:"upload_dir"`
+		Policy              string `json:"policy"`
+		Signature           string `json:"signature"`
+		OSSAccessKeyID      string `json:"oss_access_key_id"`
+		XOSSObjectACL       string `json:"x_oss_object_acl"`
+		XOSSForbidOverwrite string `json:"x_oss_forbid_overwrite"`
+		Expire              int64  `json:"expire"`
+	} `json:"data"`
 }
 
 func NewAliyunWanxClient(baseURL, apiKey, model, endpoint, queryEndpoint string) *AliyunWanxClient {
@@ -126,6 +142,10 @@ func aliyunWanxReferenceMediaType(url string, index int, isR2V bool) string {
 	return "first_frame"
 }
 
+func isLocalFileURL(value string) bool {
+	return strings.HasPrefix(strings.TrimSpace(value), "file://")
+}
+
 func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoOption) (*VideoResult, error) {
 	c.lastUsage = usage.TokenUsage{}
 
@@ -147,16 +167,24 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 		Model: model,
 	}
 	reqBody.Input.Prompt = prompt
+	needsOSSResolve := false
 
 	isR2V := isAliyunWanxR2VModel(model)
 	if imageURL != "" {
+		preparedURL, uploaded, err := c.prepareMediaURL(imageURL)
+		if err != nil {
+			return nil, err
+		}
+		if uploaded {
+			needsOSSResolve = true
+		}
 		mediaType := "first_frame"
 		if isR2V {
-			mediaType = aliyunWanxReferenceMediaType(imageURL, 0, true)
+			mediaType = aliyunWanxReferenceMediaType(preparedURL, 0, true)
 		}
 		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
 			Type: mediaType,
-			URL:  imageURL,
+			URL:  preparedURL,
 		})
 	}
 	if options.FirstFrameURL != "" {
@@ -176,10 +204,17 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 		if refURL == "" {
 			continue
 		}
-		mediaType := aliyunWanxReferenceMediaType(refURL, index, isR2V)
+		preparedURL, uploaded, err := c.prepareMediaURL(refURL)
+		if err != nil {
+			return nil, err
+		}
+		if uploaded {
+			needsOSSResolve = true
+		}
+		mediaType := aliyunWanxReferenceMediaType(preparedURL, index, isR2V)
 		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
 			Type: mediaType,
-			URL:  refURL,
+			URL:  preparedURL,
 		})
 	}
 
@@ -216,6 +251,9 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-DashScope-Async", "enable")
+	if needsOSSResolve {
+		req.Header.Set("X-DashScope-OssResourceResolve", "enable")
+	}
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
@@ -250,6 +288,107 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 		VideoURL:  result.Output.VideoURL,
 		Completed: strings.EqualFold(result.Output.TaskStatus, "SUCCEEDED"),
 	}, nil
+}
+
+func (c *AliyunWanxClient) prepareMediaURL(rawURL string) (string, bool, error) {
+	if !isLocalFileURL(rawURL) {
+		return rawURL, false, nil
+	}
+	localPath := strings.TrimPrefix(strings.TrimSpace(rawURL), "file://")
+	ossURL, err := c.uploadLocalFile(localPath)
+	if err != nil {
+		return "", false, err
+	}
+	return ossURL, true, nil
+}
+
+func (c *AliyunWanxClient) uploadLocalFile(localPath string) (string, error) {
+	policyURL := c.BaseURL + "/uploads?action=getPolicy&model=" + c.Model
+	req, err := http.NewRequest("GET", policyURL, nil)
+	if err != nil {
+		return "", fmt.Errorf("create upload policy request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("get upload policy: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("read upload policy: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("get upload policy failed (status %d): %s", resp.StatusCode, string(body))
+	}
+
+	var policy aliyunWanxUploadPolicy
+	if err := json.Unmarshal(body, &policy); err != nil {
+		return "", fmt.Errorf("parse upload policy: %w, body: %s", err, string(body))
+	}
+	if policy.Data.UploadHost == "" || policy.Data.UploadDir == "" {
+		return "", fmt.Errorf("invalid upload policy response")
+	}
+
+	file, err := os.Open(localPath)
+	if err != nil {
+		return "", fmt.Errorf("open local media for upload: %w", err)
+	}
+	defer file.Close()
+
+	key := strings.TrimRight(policy.Data.UploadDir, "/") + "/" + filepath.Base(localPath)
+	var bodyBuf bytes.Buffer
+	writer := multipart.NewWriter(&bodyBuf)
+	fields := map[string]string{
+		"OSSAccessKeyId": policy.Data.OSSAccessKeyID,
+		"policy":         policy.Data.Policy,
+		"Signature":      policy.Data.Signature,
+		"key":            key,
+	}
+	if policy.Data.XOSSObjectACL != "" {
+		fields["x-oss-object-acl"] = policy.Data.XOSSObjectACL
+	}
+	if policy.Data.XOSSForbidOverwrite != "" {
+		fields["x-oss-forbid-overwrite"] = policy.Data.XOSSForbidOverwrite
+	}
+	for name, value := range fields {
+		if value == "" {
+			continue
+		}
+		if err := writer.WriteField(name, value); err != nil {
+			return "", fmt.Errorf("write upload field: %w", err)
+		}
+	}
+	part, err := writer.CreateFormFile("file", filepath.Base(localPath))
+	if err != nil {
+		return "", fmt.Errorf("create upload file field: %w", err)
+	}
+	if _, err := io.Copy(part, file); err != nil {
+		return "", fmt.Errorf("copy upload file: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return "", fmt.Errorf("close upload body: %w", err)
+	}
+
+	uploadReq, err := http.NewRequest("POST", policy.Data.UploadHost, &bodyBuf)
+	if err != nil {
+		return "", fmt.Errorf("create upload request: %w", err)
+	}
+	uploadReq.Header.Set("Content-Type", writer.FormDataContentType())
+
+	uploadResp, err := c.HTTPClient.Do(uploadReq)
+	if err != nil {
+		return "", fmt.Errorf("upload local media: %w", err)
+	}
+	defer uploadResp.Body.Close()
+	uploadBody, _ := io.ReadAll(uploadResp.Body)
+	if uploadResp.StatusCode < http.StatusOK || uploadResp.StatusCode >= http.StatusMultipleChoices {
+		return "", fmt.Errorf("upload local media failed (status %d): %s", uploadResp.StatusCode, string(uploadBody))
+	}
+
+	return "oss://" + key, nil
 }
 
 func (c *AliyunWanxClient) GetTaskStatus(taskID string) (*VideoResult, error) {
