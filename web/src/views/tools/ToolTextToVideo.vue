@@ -496,7 +496,7 @@
             type="button"
             class="featured-model-card"
             :class="{ 'is-active': model.id === form.model }"
-            :style="{ '--model-accent': getModelAccent(model) }"
+            :style="{ '--model-accent': getModelAccent(model), '--model-art': getModelArtwork(model) }"
             @click="selectModel(model)"
           >
             <span class="featured-model-visual"></span>
@@ -833,7 +833,7 @@ const providerNameMap: Record<string, string> = {
 const getModelDisplayName = (model: VideoToolModelConfig) => {
   const normalized = model.id.toLowerCase()
   if (normalized.includes('wan') && normalized.includes('2.7')) return '万 2.7'
-  if (normalized.includes('seedance') || normalized.includes('doubao-seedance')) return model.label.includes('1-5') ? '种子舞 1.5 Pro' : '种子舞 2.0'
+  if (normalized.includes('seedance') || normalized.includes('doubao-seedance')) return model.label.includes('1-5') ? 'Seedance 1.5 Pro' : 'Seedance 2.0'
   if (normalized.includes('kling')) return normalized.includes('3') ? 'Kling 3.0 全能' : 'Kling 2.6'
   if (normalized.includes('veo')) return 'Veo 3.1'
   if (normalized.includes('sora')) return 'Sora'
@@ -870,6 +870,18 @@ const getModelAccent = (model: VideoToolModelConfig) => {
     return 'linear-gradient(135deg, #10b981, #111827)'
   }
   return 'linear-gradient(135deg, #ff36bf, #7c5cff)'
+}
+
+const getModelArtwork = (model: VideoToolModelConfig) => {
+  const normalized = model.id.toLowerCase()
+  const provider = model.provider.toLowerCase()
+  if (normalized.includes('wan') || provider.includes('aliyun') || provider.includes('dashscope')) {
+    return 'linear-gradient(135deg, rgba(232, 239, 255, 0.96), rgba(198, 224, 255, 0.88) 38%, rgba(129, 140, 248, 0.82)), radial-gradient(circle at 78% 22%, rgba(255, 255, 255, 0.9), transparent 18%), linear-gradient(22deg, transparent 46%, rgba(59, 130, 246, 0.18) 47%, transparent 58%)'
+  }
+  if (normalized.includes('seedance') || normalized.includes('doubao-seedance') || provider.includes('doubao') || provider.includes('volc')) {
+    return 'linear-gradient(135deg, rgba(240, 249, 255, 0.96), rgba(186, 230, 253, 0.9) 44%, rgba(14, 165, 233, 0.8)), radial-gradient(circle at 70% 24%, rgba(255, 255, 255, 0.92), transparent 17%), linear-gradient(160deg, transparent 38%, rgba(14, 116, 144, 0.2) 39%, transparent 54%)'
+  }
+  return 'linear-gradient(135deg, rgba(248, 250, 252, 0.96), rgba(226, 232, 240, 0.92) 42%, rgba(148, 163, 184, 0.78)), radial-gradient(circle at 72% 26%, rgba(255, 255, 255, 0.88), transparent 18%)'
 }
 
 const getModelCapabilityTags = (model: VideoToolModelConfig) => {
@@ -2107,14 +2119,14 @@ onBeforeUnmount(() => {
 }
 
 :deep(.model-drawer) {
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
-  background: #121416;
-  color: #f8fafc;
+  border-left: 1px solid rgba(148, 163, 184, 0.18);
+  background: #f7f9fc;
+  color: #142033;
 }
 
 :deep(.model-drawer .el-drawer__body) {
   padding: 0;
-  background: #121416;
+  background: #f7f9fc;
 }
 
 .model-drawer-shell {
@@ -2124,9 +2136,9 @@ onBeforeUnmount(() => {
   gap: 16px;
   padding: 18px;
   background:
-    radial-gradient(circle at 88% 8%, rgba(34, 197, 94, 0.16), transparent 30%),
-    radial-gradient(circle at 16% 18%, rgba(255, 54, 191, 0.16), transparent 32%),
-    #121416;
+    radial-gradient(circle at 82% 10%, rgba(14, 165, 233, 0.16), transparent 28%),
+    radial-gradient(circle at 12% 18%, rgba(129, 140, 248, 0.13), transparent 30%),
+    linear-gradient(180deg, #fbfdff, #f4f7fb);
 }
 
 .model-drawer-header,
@@ -2153,7 +2165,7 @@ onBeforeUnmount(() => {
 
 .model-drawer-header p {
   margin-top: 4px;
-  color: #8f99a8;
+  color: #68758a;
   font-size: 13px;
 }
 
@@ -2165,8 +2177,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #dce3ec;
+  background: rgba(226, 232, 240, 0.78);
+  color: #64748b;
   cursor: pointer;
 }
 
@@ -2175,9 +2187,10 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.06);
 }
 
 .featured-model-card {
@@ -2188,27 +2201,27 @@ onBeforeUnmount(() => {
   gap: 4px;
   overflow: hidden;
   padding: 14px;
-  border: 1px solid transparent;
+  border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 14px;
-  color: #fff;
+  color: #102033;
   background:
-    linear-gradient(180deg, transparent 12%, rgba(0, 0, 0, 0.72)),
-    var(--model-accent);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(15, 23, 42, 0.24)),
+    var(--model-art);
   cursor: pointer;
   text-align: left;
 }
 
 .featured-model-card.is-active {
-  border-color: #ff36bf;
-  box-shadow: 0 0 0 1px rgba(255, 54, 191, 0.68), 0 14px 30px rgba(255, 54, 191, 0.2);
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.28), 0 18px 36px rgba(14, 165, 233, 0.16);
 }
 
 .featured-model-visual {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 75% 26%, rgba(255, 255, 255, 0.28), transparent 18%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 48%);
+    linear-gradient(180deg, transparent 40%, rgba(15, 23, 42, 0.32)),
+    radial-gradient(circle at 75% 26%, rgba(255, 255, 255, 0.5), transparent 18%);
 }
 
 .featured-model-card strong,
@@ -2219,10 +2232,11 @@ onBeforeUnmount(() => {
 
 .featured-model-card strong {
   font-size: 16px;
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.28);
 }
 
 .featured-model-card small {
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(30, 41, 59, 0.72);
 }
 
 .model-filter-bar {
@@ -2235,8 +2249,8 @@ onBeforeUnmount(() => {
   padding: 0 13px;
   border: 0;
   border-radius: 999px;
-  background: #fff;
-  color: #111827;
+  background: #142033;
+  color: #fff;
   cursor: pointer;
   font-weight: 800;
 }
@@ -2262,21 +2276,22 @@ onBeforeUnmount(() => {
   gap: 10px;
   min-height: 58px;
   padding: 8px 10px;
-  border: 1px solid transparent;
+  border: 1px solid rgba(226, 232, 240, 0.82);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.035);
-  color: #f4f7fb;
+  background: rgba(255, 255, 255, 0.82);
+  color: #142033;
   cursor: pointer;
   text-align: left;
 }
 
 .model-row:hover,
 .model-row.is-active {
-  background: rgba(255, 255, 255, 0.1);
+  background: #fff;
 }
 
 .model-row.is-active {
-  border-color: rgba(255, 54, 191, 0.55);
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 12px 26px rgba(14, 165, 233, 0.12);
 }
 
 .model-row-icon {
@@ -2307,14 +2322,14 @@ onBeforeUnmount(() => {
 .model-row-copy em {
   padding: 1px 5px;
   border-radius: 999px;
-  background: #04c686;
-  color: #052e22;
+  background: #dff7ed;
+  color: #047857;
   font-style: normal;
   font-size: 10px;
 }
 
 .model-row-copy small {
-  color: #8f99a8;
+  color: #68758a;
 }
 
 .model-row-tags {
@@ -2327,8 +2342,8 @@ onBeforeUnmount(() => {
 .model-row-tags i {
   padding: 3px 6px;
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #aeb7c4;
+  background: #eef2f7;
+  color: #64748b;
   font-style: normal;
   font-size: 11px;
 }
