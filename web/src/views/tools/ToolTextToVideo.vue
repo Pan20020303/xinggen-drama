@@ -18,6 +18,11 @@
 
       <div class="tool-layout">
         <el-card class="tool-form-card" shadow="never">
+          <div class="creator-panel-title">
+            <button type="button" class="panel-back-mini" @click="router.push('/tools')">‹</button>
+            <strong>文字转视频</strong>
+            <el-button size="small" text class="tutorial-btn">教程</el-button>
+          </div>
           <div class="mode-switch">
             <button
               type="button"
@@ -26,6 +31,11 @@
               :disabled="!currentModelConfig.supportsText"
               @click="changeGenerationMode('text')"
             >
+              <span class="mode-icon">T</span>
+              <span class="mode-copy">
+                <strong>起始/结束帧</strong>
+                <small>文字生成视频</small>
+              </span>
               文生视频
             </button>
             <button
@@ -35,6 +45,11 @@
               :disabled="!currentModelConfig.supportsImageReference"
               @click="changeGenerationMode('image')"
             >
+              <span class="mode-icon">R</span>
+              <span class="mode-copy">
+                <strong>参考文本</strong>
+                <small>图片/视频参考</small>
+              </span>
               图生视频
             </button>
           </div>
@@ -42,6 +57,7 @@
           <el-form label-position="top" @submit.prevent>
             <el-form-item
               v-if="generationMode === 'image' && currentModelConfig.supportsImageReference"
+              class="panel-section reference-section"
               label="参考图"
               required
             >
@@ -102,7 +118,7 @@
               </div>
             </el-form-item>
 
-            <el-form-item label="提示词" required>
+            <el-form-item class="panel-section prompt-section" label="提示词" required>
               <div class="prompt-toolbar">
                 <div v-if="showPromptTemplates" class="prompt-chip-list">
                   <el-button
@@ -186,7 +202,7 @@
               </div>
             </el-form-item>
 
-            <el-form-item label="模型">
+            <el-form-item class="panel-section model-section" label="模型">
               <el-select v-model="form.model" class="full-width">
                 <el-option
                   v-for="model in availableVideoModels"
@@ -197,7 +213,7 @@
               </el-select>
             </el-form-item>
 
-            <div class="form-row two-columns">
+            <div class="form-row two-columns panel-section params-section">
               <el-form-item label="时长">
                 <el-select v-model="form.duration" class="full-width">
                   <el-option
@@ -220,7 +236,7 @@
               </el-form-item>
             </div>
 
-            <el-form-item label="视频比例">
+            <el-form-item class="panel-section ratio-section" label="视频比例">
               <div class="ratio-grid video-ratio-grid">
                 <button
                   v-for="ratio in currentAspectRatioOptions"
@@ -235,7 +251,7 @@
               </div>
             </el-form-item>
 
-            <div class="form-row two-columns">
+            <div class="form-row two-columns panel-section motion-section">
               <el-form-item label="镜头运动">
                 <el-select v-model="form.cameraMotion" class="full-width">
                   <el-option label="自动" value="" />
@@ -1417,6 +1433,35 @@ onBeforeUnmount(() => {
   gap: 20px;
 }
 
+.creator-panel-title {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.creator-panel-title strong {
+  font-size: 16px;
+}
+
+.panel-back-mini {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--el-fill-color-light);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.tutorial-btn {
+  border-radius: 999px;
+  background: var(--el-fill-color-light);
+}
+
 .mode-switch,
 .history-filter-row,
 .history-header,
@@ -1436,25 +1481,35 @@ onBeforeUnmount(() => {
 
 .mode-switch {
   margin-bottom: 20px;
-  padding: 4px;
-  background: var(--el-fill-color-light);
-  border-radius: 16px;
+  padding: 8px;
+  background: #12151a;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
 .mode-button {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  align-items: center;
+  gap: 10px;
   flex: 1;
   border: 0;
-  background: transparent;
-  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.035);
+  padding: 12px;
   border-radius: 12px;
   font-weight: 600;
   cursor: pointer;
+  color: #d7dde6;
+  text-align: left;
+  font-size: 0;
 }
 
 .mode-button.is-active {
-  background: #fff;
-  box-shadow: var(--el-box-shadow-light);
-  color: var(--el-color-primary);
+  background:
+    radial-gradient(circle at 70% 20%, rgba(255, 47, 190, 0.35), transparent 45%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+  box-shadow: 0 12px 28px rgba(255, 47, 190, 0.2);
+  color: #fff;
 }
 
 .mode-button:disabled {
@@ -1462,10 +1517,69 @@ onBeforeUnmount(() => {
   opacity: 0.45;
 }
 
+.mode-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(135deg, #00b7ff, #ff2fbe);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.mode-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mode-copy strong {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.mode-copy small {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.panel-section {
+  margin-bottom: 10px;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fff, #fbfcff);
+}
+
+.panel-section :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
+.panel-section :deep(.el-form-item__label) {
+  padding-bottom: 6px;
+  font-weight: 700;
+}
+
+.params-section,
+.motion-section {
+  align-items: start;
+}
+
 .compact-reference-panel {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 16px;
   padding: 12px;
+}
+
+.reference-section .compact-reference-panel {
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .reference-panel-header {
@@ -1759,11 +1873,19 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 12px;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 
 .submit-btn {
-  width: 160px;
+  width: 190px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #ff2fbe, #ff16a8);
+  box-shadow: 0 12px 26px rgba(255, 47, 190, 0.26);
+  font-weight: 800;
 }
 
 .history-header {
