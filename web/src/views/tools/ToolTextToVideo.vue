@@ -617,7 +617,18 @@
           preload="metadata"
         />
         <div class="video-detail-section">
-          <h3>基础信息</h3>
+          <div class="video-detail-section-title">
+            <h3>基础信息</h3>
+            <el-button
+              v-if="hasVideo(selectedVideoDetail)"
+              type="primary"
+              size="small"
+              plain
+              @click="downloadDetailVideo(selectedVideoDetail)"
+            >
+              下载视频
+            </el-button>
+          </div>
           <div class="video-detail-grid">
             <span>状态：{{ resolveVideoStatus(selectedVideoDetail) }}</span>
             <span>模型：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.model || '-' : '素材视频' }}</span>
@@ -1351,6 +1362,25 @@ const resolveVideoReferenceItems = (video: VideoGeneration) => {
 const openVideoDetail = (video: Asset | VideoGeneration) => {
   selectedVideoDetail.value = video
   showVideoDetailDialog.value = true
+}
+const getVideoDownloadName = (video: Asset | VideoGeneration) => {
+  const rawName = 'name' in video ? video.name : `video-${video.id}`
+  const safeName = rawName.replace(/[\\/:*?"<>|]/g, '_').trim() || `video-${video.id}`
+  return safeName.toLowerCase().endsWith('.mp4') ? safeName : `${safeName}.mp4`
+}
+const downloadDetailVideo = (video: Asset | VideoGeneration) => {
+  const url = getVideoUrl(video)
+  if (!url) {
+    ElMessage.warning('当前视频不可下载')
+    return
+  }
+  const link = document.createElement('a')
+  link.href = url
+  link.download = getVideoDownloadName(video)
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
 }
 const markAssetImageBroken = (asset: Asset) => {
   brokenAssetImageIds.value = addToSet(brokenAssetImageIds.value, String(asset.id))
@@ -2582,8 +2612,16 @@ onBeforeUnmount(() => {
 }
 
 .video-detail-section h3 {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 15px;
+}
+
+.video-detail-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
 .video-detail-grid {
