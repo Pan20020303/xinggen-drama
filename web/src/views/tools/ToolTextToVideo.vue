@@ -71,7 +71,7 @@
                       <el-icon><Plus /></el-icon>
                     </div>
                     <span v-if="slot" class="reference-slot-tag" :title="slot.name">
-                      {{ slot.mediaType === 'video' ? '参考视频' : '参考图' }} {{ index + 1 }}
+                      {{ slot.mediaType === 'video' ? `video${index + 1}` : `image${index + 1}` }}
                     </span>
                     <button
                       v-if="slot"
@@ -156,15 +156,15 @@
                       preload="metadata"
                     />
                     <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
-                    <span class="mention-token">{{ option.token }}</span>
-                    <span class="mention-name">对应{{ option.reference.mediaType === 'video' ? '参考视频' : '参考图' }} {{ option.index + 1 }}</span>
+                    <span class="mention-token">{{ option.displayName }}</span>
+                    <span class="mention-name">{{ option.reference.name }}</span>
                   </button>
                 </div>
                 <div
                   v-if="generationMode === 'image' && referenceMentionOptions.length > 0"
                   class="reference-mention-hint"
                 >
-                  <span>输入 @ 引用参考图：</span>
+                  <span>输入 @ 引用参考：</span>
                   <button
                     v-for="option in referenceMentionOptions"
                     :key="`chip-${option.token}`"
@@ -179,7 +179,7 @@
                       preload="metadata"
                     />
                     <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
-                    <span>{{ option.token }}</span>
+                    <span>@{{ option.displayName }}</span>
                     <small>{{ option.reference.name }}</small>
                   </button>
                 </div>
@@ -547,6 +547,7 @@ type ReferenceMentionOption = {
   reference: ReferenceSource
   label: string
   token: string
+  displayName: string
   canonicalName: string
 }
 
@@ -648,6 +649,7 @@ const referenceMentionOptions = computed(() => {
         reference,
         label: `${reference.mediaType === 'video' ? '参考视频' : '参考图'}${index + 1}`,
         token: `@${canonicalName}`,
+        displayName: reference.mediaType === 'video' ? `video${index + 1}` : `image${index + 1}`,
         canonicalName
       }
     })
@@ -900,7 +902,7 @@ const insertReferenceMention = (option: ReferenceMentionOption) => {
   const suffix = form.prompt.slice(replaceEnd)
   const needsLeadingSpace = prefix.length > 0 && !/[\s，。,.!?！？；;：:、]$/.test(prefix)
   const needsTrailingSpace = suffix.length > 0 && !/^\s/.test(suffix)
-  const insertedText = `${needsLeadingSpace ? ' ' : ''}${option.token}${needsTrailingSpace ? ' ' : ' '}`
+  const insertedText = `${needsLeadingSpace ? ' ' : ''}@${option.displayName}${needsTrailingSpace ? ' ' : ' '}`
 
   form.prompt = `${prefix}${insertedText}${suffix}`
   hideReferenceMentionMenu()
@@ -914,12 +916,15 @@ const insertReferenceMention = (option: ReferenceMentionOption) => {
   })
 }
 const getMentionedReferenceOptions = (prompt: string) => {
-  return referenceMentionOptions.value.filter((option) => prompt.includes(option.token))
+  return referenceMentionOptions.value.filter((option) => {
+    return prompt.includes(option.token) || prompt.includes(`@${option.displayName}`)
+  })
 }
 const buildReferenceMapForGeneration = () => {
   return referenceMentionOptions.value.map((option) => ({
     alias: option.token,
     canonical_name: option.canonicalName,
+    display_name: option.displayName,
     image_key: `image_${option.index + 1}`,
     media_key: `${option.reference.mediaType === 'video' ? 'video' : 'image'}_${option.index + 1}`,
     media_type: option.reference.mediaType || 'image',
@@ -1478,19 +1483,36 @@ onBeforeUnmount(() => {
 
 .reference-slot-row {
   align-items: stretch;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 3px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 6px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+
+.reference-slot-row::-webkit-scrollbar {
+  height: 5px;
+}
+
+.reference-slot-row::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(64, 158, 255, 0.32);
 }
 
 .reference-slot {
   position: relative;
-  flex: 0 0 62px;
-  height: 52px;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
   border: 1px dashed var(--el-border-color);
-  border-radius: 8px;
+  border-radius: 7px;
   background: #fff;
   overflow: hidden;
   cursor: pointer;
+  scroll-snap-align: start;
 }
 
 .reference-slot.is-active {
@@ -1525,13 +1547,19 @@ onBeforeUnmount(() => {
 
 .reference-slot-tag {
   position: absolute;
-  left: 4px;
-  bottom: 4px;
-  padding: 1px 4px;
-  border-radius: 6px;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  padding: 1px 3px;
+  border-radius: 5px;
   background: rgba(0, 0, 0, 0.7);
   color: #fff;
   font-size: 10px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .reference-slot-remove {
@@ -1606,7 +1634,7 @@ onBeforeUnmount(() => {
 
 .reference-mention-option {
   display: grid;
-  grid-template-columns: 34px auto 1fr;
+  grid-template-columns: 34px 70px 1fr;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -1648,26 +1676,43 @@ onBeforeUnmount(() => {
 .reference-mention-hint {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex-wrap: nowrap;
   margin-top: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
   color: var(--text-secondary);
   font-size: 12px;
+  scrollbar-width: thin;
 }
 
 .reference-mention-chip {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: 24px auto;
   align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 4px 8px 4px 4px;
-  border-radius: 999px;
+  gap: 5px;
+  flex: 0 0 auto;
+  max-width: 118px;
+  padding: 3px 7px 3px 3px;
+  border-radius: 12px;
   color: var(--text-primary);
 }
 
+.reference-mention-chip img,
+.reference-mention-chip video {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
 .reference-mention-chip small {
-  display: inline-block;
-  max-width: 90px;
+  grid-column: 1 / -1;
+  display: block;
+  max-width: 100px;
+  margin-top: -2px;
+  padding-left: 1px;
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
