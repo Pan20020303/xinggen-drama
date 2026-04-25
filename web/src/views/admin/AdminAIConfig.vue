@@ -80,6 +80,10 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑配置' : '新增配置'" width="640px" :close-on-click-modal="false">
+      <div class="dialog-tools">
+        <el-button type="primary" plain @click="openCurlImportDialog">从 curl 模板导入</el-button>
+        <span>自动填入 BaseURL、Endpoint、Provider、Models，不导入 API Key。</span>
+      </div>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <el-form-item label="服务类型" prop="service_type">
           <el-select v-model="form.service_type" style="width: 100%" :disabled="isEdit">
@@ -180,6 +184,26 @@
         <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="curlImportVisible" title="从 curl 模板导入" width="760px" :close-on-click-modal="false">
+      <el-alert
+        title="会忽略 Authorization / API Key，只解析接口地址、模型名、请求体参数等非密钥信息。"
+        type="info"
+        show-icon
+        :closable="false"
+      />
+      <el-input
+        v-model="curlTemplate"
+        class="curl-template-input"
+        type="textarea"
+        :rows="12"
+        placeholder="粘贴官方文档里的 curl 示例，例如 curl --location 'https://dashscope.aliyuncs.com/api/v1/services/...' --data '{ ... }'"
+      />
+      <template #footer>
+        <el-button @click="curlImportVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyCurlTemplate">解析并填入</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -205,6 +229,8 @@ const dialogVisible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
 const testing = ref(false)
+const curlImportVisible = ref(false)
+const curlTemplate = ref('')
 const formRef = ref<FormInstance>()
 
 const providerOptions = ['openai', 'aliyun', 'dashscope', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
@@ -284,6 +310,100 @@ const openCreateDialog = () => {
   isEdit.value = false
   resetForm()
   dialogVisible.value = true
+}
+
+const openCurlImportDialog = () => {
+  curlTemplate.value = ''
+  curlImportVisible.value = true
+}
+
+const inferProviderFromHost = (host: string) => {
+  const value = host.toLowerCase()
+  if (value.includes('dashscope') || value.includes('aliyun')) return 'aliyun'
+  if (value.includes('volces') || value.includes('volcengine')) return 'volces'
+  if (value.includes('openai')) return 'openai'
+  if (value.includes('google') || value.includes('gemini')) return 'gemini'
+  if (value.includes('minimax')) return 'minimax'
+  return form.provider || ''
+}
+
+const splitBaseUrlAndEndpoint = (url: URL) => {
+  const parts = url.pathname.split('/').filter(Boolean)
+  const versionIndex = parts.findIndex((part) => /^v\d+$/i.test(part))
+  if (parts[0] === 'api' && versionIndex === 1) {
+    const basePath = `/${parts.slice(0, 2).join('/')}`
+    const endpointPath = `/${parts.slice(2).join('/')}`
+    return { baseUrl: `${url.origin}${basePath}`, endpoint: endpointPath === '/' ? '' : endpointPath }
+  }
+  if (versionIndex === 0) {
+    const basePath = `/${parts[0]}`
+    const endpointPath = `/${parts.slice(1).join('/')}`
+    return { baseUrl: `${url.origin}${basePath}`, endpoint: endpointPath === '/' ? '' : endpointPath }
+  }
+  return { baseUrl: url.origin, endpoint: url.pathname === '/' ? '' : url.pathname }
+}
+
+const extractCurlUrl = (curl: string) => {
+  const matched = curl.match(/https?:\/\/[^\s'"\\]+/)
+  return matched?.[0] || ''
+}
+
+const extractCurlJsonBody = (curl: string) => {
+  const dataMatch = curl.match(/(?:--data(?:-raw|-binary)?|-d)\s+(['"])([\s\S]*?)\1/i)
+  if (!dataMatch?.[2]) return null
+  const raw = dataMatch[2].replace(/\\\r?\n/g, '').trim()
+  try {
+    return JSON.parse(raw)
+  } catch {
+    try {
+      return JSON.parse(raw.replace(/\\"/g, '"'))
+    } catch {
+      return null
+    }
+  }
+}
+
+const applyCurlTemplate = () => {
+  const curl = curlTemplate.value.trim()
+  if (!curl) {
+    ElMessage.warning('请先粘贴 curl 模板')
+    return
+  }
+
+  const urlText = extractCurlUrl(curl)
+  if (!urlText) {
+    ElMessage.warning('没有在 curl 中识别到接口 URL')
+    return
+  }
+
+  try {
+    const url = new URL(urlText)
+    const { baseUrl, endpoint } = splitBaseUrlAndEndpoint(url)
+    const body = extractCurlJsonBody(curl)
+    const model = typeof body?.model === 'string' ? body.model.trim() : ''
+
+    form.provider = inferProviderFromHost(url.hostname)
+    form.base_url = baseUrl
+    form.endpoint = endpoint
+    if (model) {
+      form.model = [model]
+    }
+    if (!form.name.trim()) {
+      form.name = model || url.hostname
+    }
+    if (body && !form.settings.trim()) {
+      const safeBody = { ...body }
+      delete safeBody.api_key
+      delete safeBody.apikey
+      delete safeBody.authorization
+      form.settings = JSON.stringify({ curl_import: { request_body: safeBody } }, null, 2)
+    }
+
+    curlImportVisible.value = false
+    ElMessage.success('已从 curl 模板填入配置，API Key 请手动填写')
+  } catch (error: any) {
+    ElMessage.error(error?.message || 'curl 模板解析失败')
+  }
 }
 
 const openEditDialog = (row: AdminAIServiceConfigView) => {
@@ -566,5 +686,23 @@ onMounted(() => {
   margin-top: 6px;
   font-size: 12px;
   color: #9CA3AF;
+}
+
+.dialog-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid #E8E6E1;
+  border-radius: 4px;
+  background: rgba(61, 90, 128, 0.05);
+  color: #6B7280;
+  font-size: 12px;
+}
+
+.curl-template-input {
+  margin-top: 14px;
+  font-family: 'IBM Plex Mono', monospace;
 }
 </style>

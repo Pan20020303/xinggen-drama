@@ -46,6 +46,7 @@ export interface VideoReferencePayload {
 export interface VideoToolPlatformConfig {
   service_type?: string
   provider?: string
+  name?: string
   model?: string[]
   is_active?: boolean
 }
@@ -353,7 +354,10 @@ export const inferVideoToolModelConfig = (
 export const resolveVideoToolModels = (platformConfigs?: VideoToolPlatformConfig[]) => {
   const dynamicModels = (platformConfigs || [])
     .filter((cfg) => cfg.service_type === 'video' && cfg.is_active && Array.isArray(cfg.model))
-    .flatMap((cfg) => (cfg.model || []).map((modelId) => inferVideoToolModelConfig(modelId, cfg.provider)))
+    .flatMap((cfg) => (cfg.model || []).map((modelId) => ({
+      ...inferVideoToolModelConfig(modelId, cfg.provider),
+      label: cfg.name?.trim() || modelId
+    })))
 
   const deduped = Array.from(new Map(dynamicModels.map((item) => [item.id, item])).values())
   return deduped.length > 0 ? deduped : VIDEO_TOOL_MODELS

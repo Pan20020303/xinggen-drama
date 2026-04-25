@@ -680,7 +680,7 @@
           </div>
           <div class="video-detail-grid">
             <span>状态：{{ resolveVideoStatus(selectedVideoDetail) }}</span>
-            <span>模型：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.model || '-' : '素材视频' }}</span>
+            <span>模型：{{ isGeneratedVideo(selectedVideoDetail) ? videoModelDisplayName(selectedVideoDetail.model) || '-' : '素材视频' }}</span>
             <span>供应商：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.provider || '-' : '-' }}</span>
             <span>比例：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.aspect_ratio || '-' : '-' }}</span>
             <span>清晰度：{{ isGeneratedVideo(selectedVideoDetail) ? selectedVideoDetail.resolution || '-' : '-' }}</span>
@@ -847,6 +847,10 @@ const availableVideoModels = computed<VideoToolModelConfig[]>(() =>
 const currentModelConfig = computed<VideoToolModelConfig>(() =>
   getVideoToolModelConfig(form.model, availableVideoModels.value)
 )
+const videoModelDisplayName = (modelId?: string) => {
+  if (!modelId) return ''
+  return getModelDisplayName(getVideoToolModelConfig(modelId, availableVideoModels.value))
+}
 const isCurrentModelReferenceToVideo = computed(() => form.model.toLowerCase().includes('r2v'))
 const referenceUploadAccept = computed(() =>
   isCurrentModelReferenceToVideo.value ? 'image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm' : 'image/png,image/jpeg,image/webp'
@@ -943,13 +947,7 @@ const providerNameMap: Record<string, string> = {
 }
 
 const getModelDisplayName = (model: VideoToolModelConfig) => {
-  const normalized = model.id.toLowerCase()
-  if (normalized.includes('wan') && normalized.includes('2.7')) return '万 2.7'
-  if (normalized.includes('seedance') || normalized.includes('doubao-seedance')) return model.label.includes('1-5') ? 'Seedance 1.5 Pro' : 'Seedance 2.0'
-  if (normalized.includes('kling')) return normalized.includes('3') ? 'Kling 3.0 全能' : 'Kling 2.6'
-  if (normalized.includes('veo')) return 'Veo 3.1'
-  if (normalized.includes('sora')) return 'Sora'
-  return model.label
+  return model.label || model.id
 }
 
 const getModelSubtitle = (model: VideoToolModelConfig) => {

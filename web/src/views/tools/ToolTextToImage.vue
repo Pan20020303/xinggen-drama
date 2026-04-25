@@ -216,7 +216,7 @@
                   </div>
                   <div class="history-prompt">{{ image.prompt }}</div>
                   <div class="history-meta">
-                    <span>{{ image.model || '默认模型' }}</span>
+                    <span>{{ modelDisplayName(image.model) || image.model || '默认模型' }}</span>
                     <span v-if="image.width && image.height">{{ image.width }}×{{ image.height }}</span>
                   </div>
                 </div>
@@ -639,7 +639,7 @@ const modelOptions = computed<ModelOption[]>(() => {
   const options = imageConfigs.flatMap((config) => {
     const models = Array.isArray(config.model) ? config.model : []
     return models.map((modelName) => ({
-      label: `${modelName} (${config.provider})`,
+      label: config.name?.trim() || `${modelName} (${config.provider})`,
       value: modelName,
       provider: config.provider,
       cost: config.credit_cost ?? 0
@@ -662,6 +662,12 @@ const modelOptions = computed<ModelOption[]>(() => {
 const selectedModel = computed(() => {
   return modelOptions.value.find((option) => option.value === form.model) || modelOptions.value[0]
 })
+
+const modelDisplayName = (modelName?: string) => {
+  const normalized = (modelName || '').trim().toLowerCase()
+  if (!normalized) return ''
+  return modelOptions.value.find((option) => option.value.trim().toLowerCase() === normalized)?.label || modelName || ''
+}
 
 const estimatedCredits = computed(() => {
   return (selectedModel.value?.cost ?? pricingStore.getDefaultCost('image')) * form.count
@@ -814,9 +820,9 @@ const getDisplayItemCategory = (item: DisplayItem) => {
     return item.asset.category || '未分类'
   }
   if (item.kind === 'generated') {
-    return item.image.model || '默认模型'
+    return modelDisplayName(item.image.model) || item.image.model || '默认模型'
   }
-  return item.images[0]?.model || '默认模型'
+  return modelDisplayName(item.images[0]?.model) || item.images[0]?.model || '默认模型'
 }
 
 const getItemCreatedAt = (item: DisplayItem) => {
@@ -856,7 +862,7 @@ const previewContent = computed(() => {
     createdAt: image.created_at,
     sourceLabel: '内容由 AI 生成',
     prompt: image.prompt || '暂无提示词',
-    model: image.model || '默认模型',
+    model: modelDisplayName(image.model) || image.model || '默认模型',
     ratio: getGeneratedAspectRatioLabel(image)
   }
 })
