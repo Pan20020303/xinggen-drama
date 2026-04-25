@@ -92,7 +92,7 @@ func isAliyunWanxR2VModel(model string) bool {
 	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "r2v")
 }
 
-func aliyunWanxReferenceMediaType(url string) string {
+func aliyunWanxReferenceMediaType(url string, index int) string {
 	normalized := strings.ToLower(strings.TrimSpace(url))
 	if strings.HasPrefix(normalized, "data:video/") ||
 		strings.Contains(normalized, ".mp4") ||
@@ -100,9 +100,12 @@ func aliyunWanxReferenceMediaType(url string) string {
 		strings.Contains(normalized, ".webm") ||
 		strings.Contains(normalized, ".mkv") ||
 		strings.Contains(normalized, ".avi") {
-		return "reference_video"
+		return "first_clip"
 	}
-	return "reference_image"
+	if index == 1 {
+		return "last_frame"
+	}
+	return "first_frame"
 }
 
 func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoOption) (*VideoResult, error) {
@@ -146,15 +149,12 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 		})
 	}
 	isR2V := isAliyunWanxR2VModel(model)
-	for _, refURL := range options.ReferenceImageURLs {
+	for index, refURL := range options.ReferenceImageURLs {
 		refURL = strings.TrimSpace(refURL)
 		if refURL == "" {
 			continue
 		}
-		mediaType := "reference_image"
-		if isR2V {
-			mediaType = aliyunWanxReferenceMediaType(refURL)
-		}
+		mediaType := aliyunWanxReferenceMediaType(refURL, index)
 		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
 			Type: mediaType,
 			URL:  refURL,
