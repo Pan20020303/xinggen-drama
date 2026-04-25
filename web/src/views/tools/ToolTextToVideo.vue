@@ -607,8 +607,48 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="showVideoDetailDialog" title="视频生成详情" width="760px">
+    <el-dialog
+      v-model="showImagePreviewDialog"
+      width="92vw"
+      class="media-inspector-dialog"
+      :show-close="false"
+      append-to-body
+    >
+      <div v-if="currentImagePreviewUrl" class="media-inspector">
+        <button class="media-nav media-nav--prev" type="button" @click="moveImagePreview(-1)">‹</button>
+        <main class="media-stage">
+          <img :src="currentImagePreviewUrl" class="media-stage-image" />
+        </main>
+        <aside class="media-info-panel">
+          <div class="media-top-actions">
+            <button type="button" @click="downloadMediaUrl(currentImagePreviewUrl, `image-${imagePreviewIndex + 1}.png`)">下载</button>
+            <button type="button" @click="showImagePreviewDialog = false">关闭</button>
+          </div>
+          <section>
+            <p class="media-label">PROMPT</p>
+            <strong>图片预览</strong>
+          </section>
+          <section>
+            <p class="media-label">SETTINGS</p>
+            <div class="media-chip-row">
+              <span>Image</span>
+              <span>{{ imagePreviewIndex + 1 }} / {{ activeImagePreviewUrls.length }}</span>
+            </div>
+          </section>
+        </aside>
+        <button class="media-nav media-nav--next" type="button" @click="moveImagePreview(1)">›</button>
+      </div>
+    </el-dialog>
+
+    <el-dialog
+      v-model="showVideoDetailDialog"
+      width="92vw"
+      class="media-inspector-dialog video-inspector-dialog"
+      :show-close="false"
+      append-to-body
+    >
       <div v-if="selectedVideoDetail" class="video-detail-panel">
+        <button class="video-detail-close" type="button" @click="showVideoDetailDialog = false">关闭</button>
         <video
           v-if="hasVideo(selectedVideoDetail)"
           :src="getVideoUrl(selectedVideoDetail)"
@@ -670,7 +710,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElImageViewer, ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Check, Close, Delete, MagicStick, Plus, Refresh, Search, Star } from '@element-plus/icons-vue'
 import { AppHeader } from '@/components/common'
 import { useAuthStore } from '@/stores/auth'
@@ -750,6 +790,9 @@ const activeReferenceSlot = ref(0)
 const showReferenceMentionMenu = ref(false)
 const referenceMentionStart = ref(-1)
 const referenceMentionSearch = ref('')
+const showImagePreviewDialog = ref(false)
+const imagePreviewIndex = ref(0)
+const customImagePreviewUrls = ref<string[]>([])
 const showVideoDetailDialog = ref(false)
 const selectedVideoDetail = ref<Asset | VideoGeneration | null>(null)
 const showModelDrawer = ref(false)
@@ -1007,6 +1050,10 @@ const imagePreviewUrls = computed(() => {
   })
   return Array.from(new Set(urls.filter(Boolean)))
 })
+const activeImagePreviewUrls = computed(() =>
+  customImagePreviewUrls.value.length > 0 ? customImagePreviewUrls.value : imagePreviewUrls.value
+)
+const currentImagePreviewUrl = computed(() => activeImagePreviewUrls.value[imagePreviewIndex.value] || '')
 
 const displayVideoItems = computed<(Asset | VideoGeneration)[]>(() => {
   if (onlyProcessing.value) {
@@ -1125,13 +1172,16 @@ const resetForm = () => {
 const openReferencePicker = () => referenceInputRef.value?.click()
 const openImagePreview = (url: string) => {
   if (!url) return
-  const urls = imagePreviewUrls.value.length > 0 ? imagePreviewUrls.value : [url]
-  const initialIndex = Math.max(urls.indexOf(url), 0)
-  ElImageViewer({
-    urlList: urls,
-    initialIndex,
-    teleported: true
-  })
+  const baseUrls = imagePreviewUrls.value.length > 0 ? imagePreviewUrls.value : [url]
+  const urls = baseUrls.includes(url) ? baseUrls : [url, ...baseUrls]
+  customImagePreviewUrls.value = urls
+  imagePreviewIndex.value = Math.max(urls.indexOf(url), 0)
+  showImagePreviewDialog.value = true
+}
+const moveImagePreview = (step: number) => {
+  const total = activeImagePreviewUrls.value.length
+  if (total === 0) return
+  imagePreviewIndex.value = (imagePreviewIndex.value + step + total) % total
 }
 const playPreviewVideo = (event: MouseEvent) => {
   const video = event.currentTarget as HTMLVideoElement | null
@@ -1363,6 +1413,19 @@ const openVideoDetail = (video: Asset | VideoGeneration) => {
   selectedVideoDetail.value = video
   showVideoDetailDialog.value = true
 }
+const downloadMediaUrl = (url: string, filename: string) => {
+  if (!url) {
+    ElMessage.warning('当前文件不可下载')
+    return
+  }
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
 const getVideoDownloadName = (video: Asset | VideoGeneration) => {
   const rawName = 'name' in video ? video.name : `video-${video.id}`
   const safeName = rawName.replace(/[\\/:*?"<>|]/g, '_').trim() || `video-${video.id}`
@@ -1374,13 +1437,7 @@ const downloadDetailVideo = (video: Asset | VideoGeneration) => {
     ElMessage.warning('当前视频不可下载')
     return
   }
-  const link = document.createElement('a')
-  link.href = url
-  link.download = getVideoDownloadName(video)
-  link.rel = 'noopener'
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  downloadMediaUrl(url, getVideoDownloadName(video))
 }
 const markAssetImageBroken = (asset: Asset) => {
   brokenAssetImageIds.value = addToSet(brokenAssetImageIds.value, String(asset.id))
@@ -2600,15 +2657,35 @@ onBeforeUnmount(() => {
 }
 
 .video-detail-panel {
+  position: relative;
+  min-height: min(78vh, 760px);
   display: grid;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 24px;
+}
+
+.video-detail-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 2;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e5e7eb;
+  cursor: pointer;
 }
 
 .video-detail-preview {
   width: 100%;
-  max-height: 360px;
-  border-radius: 16px;
+  height: 100%;
+  min-height: 520px;
+  grid-row: 1 / span 3;
+  border-radius: 18px;
   background: #000;
+  object-fit: contain;
 }
 
 .video-detail-section h3 {
@@ -2682,6 +2759,166 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+:deep(.media-inspector-dialog) {
+  --el-dialog-bg-color: transparent;
+  --el-dialog-padding-primary: 0;
+  margin-top: 4vh;
+  border-radius: 26px;
+  box-shadow: none;
+}
+
+:deep(.media-inspector-dialog .el-dialog__header) {
+  display: none;
+}
+
+:deep(.media-inspector-dialog .el-dialog__body) {
+  padding: 0;
+}
+
+.media-inspector {
+  position: relative;
+  min-height: min(82vh, 820px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 24px;
+  padding: 12px;
+  border-radius: 26px;
+  background: rgba(8, 10, 14, 0.94);
+  color: #f8fafc;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+}
+
+.media-stage {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 50% 20%, rgba(148, 163, 184, 0.2), transparent 36%),
+    #050608;
+}
+
+.media-stage-image,
+.media-stage-video {
+  width: 100%;
+  height: 100%;
+  max-height: 78vh;
+  display: block;
+  object-fit: contain;
+}
+
+.media-info-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  padding: 16px 10px 18px 0;
+}
+
+.media-top-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.media-top-actions button,
+.media-nav {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e5e7eb;
+  cursor: pointer;
+}
+
+.media-top-actions button {
+  height: 34px;
+  padding: 0 14px;
+}
+
+.media-label {
+  margin: 0 0 14px;
+  color: #8b95a7;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.media-info-panel strong {
+  color: #fff;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+
+.media-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.media-chip-row span {
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.media-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 42px;
+  height: 42px;
+  font-size: 28px;
+  transform: translateY(-50%);
+}
+
+.media-nav--prev {
+  left: -54px;
+}
+
+.media-nav--next {
+  right: -54px;
+}
+
+.media-reference-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.media-reference-strip button {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+  cursor: pointer;
+  text-align: left;
+}
+
+.media-reference-strip img,
+.media-reference-strip video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.media-muted {
+  color: #94a3b8;
+}
+
+:deep(.video-inspector-dialog .video-detail-panel) {
+  padding: 12px;
+  border-radius: 26px;
+  background: rgba(8, 10, 14, 0.94);
+  color: #f8fafc;
 }
 
 .shared-grid {
