@@ -484,21 +484,31 @@ onMounted(async () => {
 
 .asset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  align-items: stretch;
   padding: 0 12px 12px;
 }
 
 .asset-card {
+  position: relative;
   overflow: hidden;
-  border: 1px solid var(--border-primary);
-  border-radius: 18px;
-  background: var(--bg-card);
+  border: 0;
+  border-radius: 8px;
+  background: #07111f;
+  cursor: pointer;
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+
+.asset-card:hover {
+  transform: translateY(-1px);
+  filter: saturate(1.04);
 }
 
 .asset-preview {
-  aspect-ratio: 1 / 1;
-  background: var(--bg-muted);
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #07111f;
   cursor: pointer;
 }
 
@@ -520,10 +530,26 @@ onMounted(async () => {
 }
 
 .asset-body {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 42px 12px 12px;
+  background: linear-gradient(180deg, transparent 0%, rgba(3, 7, 18, 0.78) 42%, rgba(3, 7, 18, 0.94) 100%);
+  color: #fff;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+
+.asset-card:hover .asset-body,
+.asset-card:focus-within .asset-body {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 .asset-top,
@@ -537,7 +563,12 @@ onMounted(async () => {
 
 .asset-top h3 {
   margin: 0;
-  font-size: 16px;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -561,7 +592,25 @@ onMounted(async () => {
 
 .asset-meta {
   font-size: 12px;
-  color: var(--text-secondary);
+  color: rgba(226, 232, 240, 0.86);
+}
+
+.asset-actions {
+  justify-content: flex-start;
+}
+
+.asset-actions :deep(.el-button) {
+  min-height: 28px;
+  margin-left: 0;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a;
+}
+
+.asset-actions :deep(.el-button--danger) {
+  border-color: rgba(239, 68, 68, 0.22);
+  background: rgba(239, 68, 68, 0.92);
+  color: #fff;
 }
 
 .pagination {
@@ -570,8 +619,18 @@ onMounted(async () => {
   justify-content: flex-end;
 }
 
+@media (max-width: 1280px) {
+  .asset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 768px) {
   .asset-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .asset-grid {
     grid-template-columns: 1fr;
   }
 }
