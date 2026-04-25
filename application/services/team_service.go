@@ -64,6 +64,15 @@ type TeamMemberAnalytics struct {
 	AssetCount   int64             `json:"asset_count"`
 	RecentModel  string            `json:"recent_model"`
 	LastActiveAt *time.Time        `json:"last_active_at,omitempty"`
+	ModelUsage   []TeamModelUsage  `json:"model_usage"`
+}
+
+type TeamModelUsage struct {
+	ServiceType string `json:"service_type"`
+	Model       string `json:"model"`
+	Calls       int64  `json:"calls"`
+	Tokens      int64  `json:"tokens"`
+	Credits     int64  `json:"credits"`
 }
 
 type TeamUsageLogFilters struct {
@@ -378,6 +387,10 @@ func (s *TeamService) ListMemberAnalytics(userID uint, teamID uint) ([]TeamMembe
 		if err != nil {
 			return nil, err
 		}
+		modelUsage, err := s.memberModelUsage(member.UserID, monthStart)
+		if err != nil {
+			return nil, err
+		}
 
 		items = append(items, TeamMemberAnalytics{
 			Member:       member,
@@ -388,6 +401,7 @@ func (s *TeamService) ListMemberAnalytics(userID uint, teamID uint) ([]TeamMembe
 			AssetCount:   assetCount,
 			RecentModel:  recentModel,
 			LastActiveAt: lastActiveAt,
+			ModelUsage:   modelUsage,
 		})
 	}
 	return items, nil
@@ -612,6 +626,46 @@ func (s *TeamService) sumConsumedCredits(userIDs []uint, since time.Time) (int64
 		Select("COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0)").
 		Scan(&total).Error
 	return total, err
+}
+
+func (s *TeamService) memberModelUsage(userID uint, since time.Time) ([]TeamModelUsage, error) {
+	type row struct {
+		ServiceType string
+		Model       string
+		Calls       int64
+		Tokens      int64
+		Credits     int64
+	}
+
+	var rows []row
+	err := s.db.Model(&models.CreditTransaction{}).
+		Where("user_id = ? AND created_at >= ?", userID, since).
+		Where("(service_type IS NOT NULL OR model IS NOT NULL)").
+		Select(`
+			COALESCE(service_type, 'unknown') AS service_type,
+			COALESCE(NULLIF(model, ''), 'unknown') AS model,
+			COUNT(DISTINCT COALESCE(reference_id, CAST(id AS CHAR))) AS calls,
+			COALESCE(SUM(COALESCE(total_tokens, 0)), 0) AS tokens,
+			COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) AS credits
+		`).
+		Group("COALESCE(service_type, 'unknown'), COALESCE(NULLIF(model, ''), 'unknown')").
+		Order("tokens DESC, credits DESC, calls DESC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]TeamModelUsage, 0, len(rows))
+	for _, item := range rows {
+		result = append(result, TeamModelUsage{
+			ServiceType: item.ServiceType,
+			Model:       item.Model,
+			Calls:       item.Calls,
+			Tokens:      item.Tokens,
+			Credits:     item.Credits,
+		})
+	}
+	return result, nil
 }
 
 func (s *TeamService) latestModelActivity(userID uint) (string, *time.Time, error) {

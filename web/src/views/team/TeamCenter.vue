@@ -64,8 +64,8 @@
               <strong>{{ formatNumber(analyticsSummary?.today_calls) }}</strong>
             </div>
             <div class="summary-card">
-              <span>今日 Token</span>
-              <strong>{{ formatNumber(analyticsSummary?.today_tokens) }}</strong>
+              <span>团队成员</span>
+              <strong>{{ formatNumber(memberAnalytics.length) }}</strong>
             </div>
             <div class="summary-card">
               <span>本月消耗</span>
@@ -86,7 +86,7 @@
                       <span class="member-avatar">{{ memberInitial(row.member) }}</span>
                       <span>
                         <strong>{{ row.member.user?.email || `用户 #${row.member.user_id}` }}</strong>
-                        <small>点击头像查看素材</small>
+                        <small>点击头像查看模型消耗与素材</small>
                       </span>
                     </button>
                   </template>
@@ -108,8 +108,12 @@
                 </el-table-column>
                 <el-table-column prop="today_calls" label="今日调用" width="110" />
                 <el-table-column prop="month_calls" label="本月调用" width="110" />
-                <el-table-column label="本月 Token" width="130">
-                  <template #default="{ row }">{{ formatNumber(row.month_tokens) }}</template>
+                <el-table-column label="模型用量" width="130">
+                  <template #default="{ row }">
+                    <button class="usage-pill" type="button" @click="openMemberAssets(row)">
+                      {{ formatNumber(row.model_usage?.length) }} 个模型
+                    </button>
+                  </template>
                 </el-table-column>
                 <el-table-column label="本月积分" width="110">
                   <template #default="{ row }">{{ formatNumber(row.month_credits) }}</template>
@@ -218,20 +222,56 @@
       </template>
     </el-dialog>
 
-    <el-drawer v-model="assetDrawerVisible" :title="assetDrawerTitle" size="520px">
-      <el-skeleton v-if="assetLoading" :rows="5" animated />
-      <el-empty v-else-if="memberAssets.length === 0" description="这个成员还没有素材" />
-      <div v-else class="asset-grid">
-        <article v-for="asset in memberAssets" :key="asset.id" class="asset-card">
-          <img v-if="asset.type === 'image'" :src="assetPreview(asset)" :alt="asset.name" />
-          <video v-else-if="asset.type === 'video'" :src="asset.url" :poster="asset.thumbnail_url" controls />
-          <div v-else class="audio-card">音频素材</div>
-          <div class="asset-meta">
-            <strong>{{ asset.name }}</strong>
-            <span>{{ asset.type }} · {{ formatDate(asset.created_at) }}</span>
-          </div>
-        </article>
-      </div>
+    <el-drawer v-model="assetDrawerVisible" :title="assetDrawerTitle" size="640px">
+      <section class="member-detail-section">
+        <div class="drawer-section-title">
+          <strong>本月模型消耗</strong>
+          <span>按成员、模型单独汇总</span>
+        </div>
+        <el-empty
+          v-if="!selectedAssetMember?.model_usage?.length"
+          description="这个成员本月暂无模型消耗"
+        />
+        <el-table v-else :data="selectedAssetMember?.model_usage || []" size="small">
+          <el-table-column label="模型" min-width="190">
+            <template #default="{ row }">
+              <div class="model-cell">
+                <strong>{{ row.model || 'unknown' }}</strong>
+                <span>{{ resourceLabel(row.service_type) }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="调用" width="80">
+            <template #default="{ row }">{{ formatNumber(row.calls) }}</template>
+          </el-table-column>
+          <el-table-column label="Token" width="110">
+            <template #default="{ row }">{{ formatNumber(row.tokens) }}</template>
+          </el-table-column>
+          <el-table-column label="积分" width="90">
+            <template #default="{ row }">{{ formatNumber(row.credits) }}</template>
+          </el-table-column>
+        </el-table>
+      </section>
+
+      <section class="member-detail-section">
+        <div class="drawer-section-title">
+          <strong>成员素材</strong>
+          <span>点击头像进入查看</span>
+        </div>
+        <el-skeleton v-if="assetLoading" :rows="5" animated />
+        <el-empty v-else-if="memberAssets.length === 0" description="这个成员还没有素材" />
+        <div v-else class="asset-grid">
+          <article v-for="asset in memberAssets" :key="asset.id" class="asset-card">
+            <img v-if="asset.type === 'image'" :src="assetPreview(asset)" :alt="asset.name" />
+            <video v-else-if="asset.type === 'video'" :src="asset.url" :poster="asset.thumbnail_url" controls />
+            <div v-else class="audio-card">音频素材</div>
+            <div class="asset-meta">
+              <strong>{{ asset.name }}</strong>
+              <span>{{ asset.type }} · {{ formatDate(asset.created_at) }}</span>
+            </div>
+          </article>
+        </div>
+      </section>
     </el-drawer>
   </div>
 </template>
@@ -285,7 +325,7 @@ const LAN_INVITE_HOST = '192.168.110.246'
 const canSubmitCreateTeam = computed(() => createForm.name.trim().length > 0 && !creating.value)
 const assetDrawerTitle = computed(() => {
   const email = selectedAssetMember.value?.member.user?.email || '成员'
-  return `${email} 的素材`
+  return `${email} 的用量与素材`
 })
 
 const selectedMembership = computed(() => memberships.value.find((item) => item.team_id === selectedTeamId.value))
@@ -708,6 +748,22 @@ h1 {
   color: #0ea5e9;
 }
 
+.usage-pill {
+  padding: 5px 10px;
+  border: 1px solid rgba(14, 165, 233, 0.22);
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.08);
+  color: #0284c7;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.usage-pill:hover {
+  border-color: rgba(14, 165, 233, 0.45);
+  background: rgba(14, 165, 233, 0.14);
+}
+
 .usage-toolbar {
   justify-content: flex-start;
   margin-bottom: 14px;
@@ -730,6 +786,35 @@ h1 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+
+.member-detail-section {
+  margin-bottom: 24px;
+}
+
+.drawer-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.drawer-section-title strong {
+  color: #0f172a;
+  font-size: 16px;
+}
+
+.drawer-section-title span,
+.model-cell span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.model-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .asset-card {

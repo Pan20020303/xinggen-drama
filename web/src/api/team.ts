@@ -57,6 +57,15 @@ export interface TeamMemberAnalytics {
   asset_count: number
   recent_model?: string
   last_active_at?: string
+  model_usage?: TeamModelUsage[]
+}
+
+export interface TeamModelUsage {
+  service_type: string
+  model: string
+  calls: number
+  tokens: number
+  credits: number
 }
 
 export interface TeamUsageLog {
