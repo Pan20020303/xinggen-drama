@@ -160,7 +160,7 @@
               </div>
             </el-tab-pane>
 
-            <el-tab-pane label="数据看板" name="dashboard">
+            <el-tab-pane v-if="canManageSelectedTeam" label="数据看板" name="dashboard">
               <div class="dashboard-panel">
                 <div class="dashboard-summary">
                   <div class="dashboard-metric">
@@ -241,7 +241,7 @@
               </div>
             </el-tab-pane>
 
-            <el-tab-pane label="调用记录" name="usage">
+            <el-tab-pane v-if="canManageSelectedTeam" label="调用记录" name="usage">
               <div class="usage-toolbar">
                 <el-select v-model="usageFilters.member_id" clearable placeholder="全部成员" style="width: 220px" @change="loadUsageLogs">
                   <el-option
@@ -511,6 +511,29 @@ interface ModelCostRow {
   estimated_cost: number
 }
 
+function emptyUsageSummary(): TeamUsageSummary {
+  return {
+    today_calls: 0,
+    today_tokens: 0,
+    month_tokens: 0,
+    month_credits: 0,
+    asset_count: 0
+  }
+}
+
+function buildMemberAnalyticsRows(teamMembers: TeamMember[]): TeamMemberAnalytics[] {
+  return teamMembers.map((member) => ({
+    member,
+    today_calls: 0,
+    month_calls: 0,
+    month_tokens: 0,
+    month_credits: 0,
+    asset_count: 0,
+    recent_model: '',
+    model_usage: []
+  }))
+}
+
 onMounted(() => {
   loadTeams()
   window.addEventListener('resize', resizeDashboardCharts)
@@ -539,7 +562,15 @@ async function loadTeams() {
     memberships.value = await teamAPI.listTeams()
     if (!selectedTeamId.value && memberships.value.length > 0) {
       await selectTeam(memberships.value[0].team_id)
+    } else if (memberships.value.length === 0) {
+      selectedTeamId.value = undefined
+      selectedTeam.value = undefined
+      members.value = []
+      memberAnalytics.value = []
+      analyticsSummary.value = emptyUsageSummary()
     }
+  } catch (error: any) {
+    ElMessage.error(error?.message || '加载团队列表失败')
   } finally {
     loading.value = false
   }
@@ -550,19 +581,37 @@ async function selectTeam(teamId: number) {
   latestInviteLink.value = ''
   membersLoading.value = true
   try {
-    const [team, teamMembers, summary, analytics] = await Promise.all([
+    const [team, teamMembers] = await Promise.all([
       teamAPI.getTeam(teamId),
-      teamAPI.listMembers(teamId),
-      teamAPI.getAnalyticsSummary(teamId),
-      teamAPI.getMemberAnalytics(teamId)
+      teamAPI.listMembers(teamId)
     ])
     selectedTeam.value = team
     members.value = teamMembers
-    analyticsSummary.value = summary
-    memberAnalytics.value = analytics
+    analyticsSummary.value = emptyUsageSummary()
+    memberAnalytics.value = buildMemberAnalyticsRows(teamMembers)
     memberPagination.page = 1
     usagePagination.page = 1
-    await loadUsageLogs()
+    usagePagination.total = 0
+    usageLogs.value = []
+
+    if (!canManageSelectedTeam.value) {
+      activeTab.value = 'members'
+      return
+    }
+
+    try {
+      const [summary, analytics] = await Promise.all([
+        teamAPI.getAnalyticsSummary(teamId),
+        teamAPI.getMemberAnalytics(teamId)
+      ])
+      analyticsSummary.value = summary
+      memberAnalytics.value = analytics
+      await loadUsageLogs()
+    } catch (error: any) {
+      ElMessage.error(error?.message || '团队用量加载失败，已先显示成员列表')
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.message || '加载团队失败')
   } finally {
     membersLoading.value = false
   }
@@ -582,6 +631,8 @@ async function loadUsageLogs() {
     usagePagination.total = result.pagination.total
     usagePagination.page = result.pagination.page
     usagePagination.page_size = result.pagination.page_size
+  } catch (error: any) {
+    ElMessage.error(error?.message || '加载调用记录失败')
   } finally {
     usageLoading.value = false
   }
@@ -611,12 +662,16 @@ async function createTeam() {
 
 async function createInvite() {
   if (!selectedTeamId.value) return
-  const invite = await teamAPI.createInvite(selectedTeamId.value, {
-    role: 'member',
-    expire_days: 7
-  })
-  latestInviteLink.value = `${getInviteOrigin()}/teams?code=${invite.code}`
-  ElMessage.success('邀请链接已生成')
+  try {
+    const invite = await teamAPI.createInvite(selectedTeamId.value, {
+      role: 'member',
+      expire_days: 7
+    })
+    latestInviteLink.value = `${getInviteOrigin()}/teams?code=${invite.code}`
+    ElMessage.success('邀请链接已生成')
+  } catch (error: any) {
+    ElMessage.error(error?.message || '生成邀请链接失败')
+  }
 }
 
 function getInviteOrigin() {
@@ -636,6 +691,8 @@ async function joinTeam() {
     await router.replace('/teams')
     await loadTeams()
     await selectTeam(membership.team_id)
+  } catch (error: any) {
+    ElMessage.error(error?.message || '加入团队失败')
   } finally {
     joining.value = false
   }
@@ -686,6 +743,9 @@ async function openMemberAssets(row: TeamMemberAnalytics) {
   try {
     const result = await teamAPI.listMemberAssets(selectedTeamId.value, row.member.id, { page: 1, page_size: 80 })
     memberAssets.value = result.items
+  } catch (error: any) {
+    ElMessage.error(error?.message || '加载成员素材失败')
+    memberAssets.value = []
   } finally {
     assetLoading.value = false
   }

@@ -216,7 +216,7 @@ func (s *TeamService) JoinByInvite(userID uint, code string) (*models.TeamMember
 		if err := tx.Clauses(lockingClause()).Where("code = ?", code).First(&invite).Error; err != nil {
 			return ErrTeamInviteInvalid
 		}
-		if invite.Status != models.TeamInviteStatusActive || time.Now().After(invite.ExpiresAt) {
+		if (invite.Status != models.TeamInviteStatusActive && invite.Status != models.TeamInviteStatusUsed) || time.Now().After(invite.ExpiresAt) {
 			return ErrTeamInviteInvalid
 		}
 
@@ -236,9 +236,9 @@ func (s *TeamService) JoinByInvite(userID uint, code string) (*models.TeamMember
 			}
 		}
 
+		// 邀请链接在过期前允许多人加入，避免第一个成员使用后其他成员再打开就失效。
 		now := time.Now()
 		return tx.Model(&invite).Updates(map[string]interface{}{
-			"status":  models.TeamInviteStatusUsed,
 			"used_by": userID,
 			"used_at": now,
 		}).Error

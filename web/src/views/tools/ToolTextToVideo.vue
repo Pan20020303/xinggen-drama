@@ -1794,6 +1794,9 @@ const handleGenerate = async () => {
     surfacedFailedVideoIds.value = new Set([...surfacedFailedVideoIds.value].filter((id) => id !== String(createdVideo.id)))
     ElMessage.success('视频任务已提交')
     await loadRightPanel()
+  } catch (error: any) {
+    console.error('submit video generation failed', error)
+    ElMessage.error(error?.message || '提交视频任务失败，请稍后重试')
   } finally {
     submitting.value = false
   }

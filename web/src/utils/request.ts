@@ -166,7 +166,12 @@ request.interceptors.response.use(
       }
     }
 
-    return Promise.reject(error)
+    const message =
+      error.response?.data?.error?.message ||
+      error.response?.data?.message ||
+      error.message ||
+      '请求失败'
+    return Promise.reject(new Error(message))
   }
 )
 
