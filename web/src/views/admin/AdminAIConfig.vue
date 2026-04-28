@@ -81,8 +81,15 @@
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑配置' : '新增配置'" width="640px" :close-on-click-modal="false">
       <div class="dialog-tools">
-        <el-button type="primary" plain @click="openCurlImportDialog">从 curl 模板导入</el-button>
-        <span>自动填入 BaseURL、Endpoint、Provider、Models，不导入 API Key。</span>
+        <el-button type="primary" plain @click="triggerTsConfigImport">上传 TS 配置文件</el-button>
+        <span>解析模板中的 vendor 与 models，自动填入非密钥配置；API Key 仍需手动填写。</span>
+        <input
+          ref="tsConfigFileInputRef"
+          class="hidden-file-input"
+          type="file"
+          accept=".ts,.js,.txt,text/typescript,text/plain"
+          @change="handleTsConfigFileChange"
+        />
       </div>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <el-form-item label="服务类型" prop="service_type">
@@ -185,24 +192,21 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="curlImportVisible" title="从 curl 模板导入" width="760px" :close-on-click-modal="false">
-      <el-alert
-        title="会忽略 Authorization / API Key，只解析接口地址、模型名、请求体参数等非密钥信息。"
-        type="info"
-        show-icon
-        :closable="false"
-      />
-      <el-input
-        v-model="curlTemplate"
-        class="curl-template-input"
-        type="textarea"
-        :rows="12"
-        placeholder="粘贴官方文档里的 curl 示例，例如 curl --location 'https://dashscope.aliyuncs.com/api/v1/services/...' --data '{ ... }'"
-      />
-      <template #footer>
-        <el-button @click="curlImportVisible = false">取消</el-button>
-        <el-button type="primary" @click="applyCurlTemplate">解析并填入</el-button>
-      </template>
+    <el-dialog v-model="tsModelSelectVisible" title="选择要导入的模型" width="760px" :close-on-click-modal="false">
+      <div v-if="pendingTsImport" class="ts-import-summary">
+        <strong>{{ pendingTsImport.vendor.name || pendingTsImport.vendor.id || pendingTsImport.fileName }}</strong>
+        <span>共识别到 {{ pendingTsImport.models.length }} 个 {{ serviceTypeLabel(form.service_type) }} 模型，请选择一条导入当前配置。</span>
+      </div>
+      <el-table :data="pendingTsImport?.models || []" size="small" border>
+        <el-table-column prop="name" label="显示名称" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="modelName" label="Model Name" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="type" label="类型" min-width="90" />
+        <el-table-column label="操作" width="110" fixed="right">
+          <template #default="{ row }">
+            <el-button type="primary" size="small" @click="confirmTsModelImport(row)">导入</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
     </el-dialog>
   </div>
 </template>
@@ -229,9 +233,52 @@ const dialogVisible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
 const testing = ref(false)
-const curlImportVisible = ref(false)
-const curlTemplate = ref('')
+const tsModelSelectVisible = ref(false)
+const tsConfigFileInputRef = ref<HTMLInputElement>()
 const formRef = ref<FormInstance>()
+
+type VendorModelType = AdminAIServiceType | 'tts'
+
+interface ImportedVendorInput {
+  key?: string
+  label?: string
+  type?: string
+  required?: boolean
+  placeholder?: string
+}
+
+interface ImportedVendorModel {
+  name?: string
+  modelName?: string
+  type?: VendorModelType
+  mode?: unknown
+  associationSkills?: string
+  audio?: unknown
+  durationResolutionMap?: unknown
+  voices?: unknown
+  think?: boolean
+}
+
+interface ImportedVendorConfig {
+  id?: string
+  version?: string
+  name?: string
+  author?: string
+  description?: string
+  icon?: string
+  inputs?: ImportedVendorInput[]
+  inputValues?: Record<string, string>
+  models?: ImportedVendorModel[]
+}
+
+interface PendingTsImport {
+  vendor: ImportedVendorConfig
+  models: ImportedVendorModel[]
+  source: string
+  fileName: string
+}
+
+const pendingTsImport = ref<PendingTsImport | null>(null)
 
 const providerOptions = ['openai', 'aliyun', 'dashscope', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
 
@@ -312,97 +359,251 @@ const openCreateDialog = () => {
   dialogVisible.value = true
 }
 
-const openCurlImportDialog = () => {
-  curlTemplate.value = ''
-  curlImportVisible.value = true
-}
-
-const inferProviderFromHost = (host: string) => {
-  const value = host.toLowerCase()
-  if (value.includes('dashscope') || value.includes('aliyun')) return 'aliyun'
-  if (value.includes('volces') || value.includes('volcengine')) return 'volces'
-  if (value.includes('openai')) return 'openai'
-  if (value.includes('google') || value.includes('gemini')) return 'gemini'
-  if (value.includes('minimax')) return 'minimax'
-  return form.provider || ''
-}
-
-const splitBaseUrlAndEndpoint = (url: URL) => {
-  const parts = url.pathname.split('/').filter(Boolean)
-  const versionIndex = parts.findIndex((part) => /^v\d+$/i.test(part))
-  if (parts[0] === 'api' && versionIndex === 1) {
-    const basePath = `/${parts.slice(0, 2).join('/')}`
-    const endpointPath = `/${parts.slice(2).join('/')}`
-    return { baseUrl: `${url.origin}${basePath}`, endpoint: endpointPath === '/' ? '' : endpointPath }
+const serviceTypeLabel = (type: AdminAIServiceType) => {
+  const map: Record<AdminAIServiceType, string> = {
+    text: '文本',
+    image: '图片',
+    video: '视频'
   }
-  if (versionIndex === 0) {
-    const basePath = `/${parts[0]}`
-    const endpointPath = `/${parts.slice(1).join('/')}`
-    return { baseUrl: `${url.origin}${basePath}`, endpoint: endpointPath === '/' ? '' : endpointPath }
+  return map[type] || type
+}
+
+const triggerTsConfigImport = () => {
+  tsConfigFileInputRef.value?.click()
+}
+
+const normalizeModelType = (type?: string): AdminAIServiceType | '' => {
+  if (type === 'text' || type === 'image' || type === 'video') return type
+  return ''
+}
+
+const isSecretInputKey = (key?: string) =>
+  Boolean(key && /(api[_-]?key|apikey|authorization|access[_-]?token|secret|password)/i.test(key))
+
+const getVendorBaseUrl = (vendor: ImportedVendorConfig) => {
+  const values = vendor.inputValues || {}
+  const direct = values.baseUrl || values.baseURL || values.base_url || values.url || ''
+  if (direct) return direct
+  const urlInput = (vendor.inputs || []).find((input) => input.type === 'url' && input.key && values[input.key])
+  return urlInput?.key ? values[urlInput.key] : ''
+}
+
+const extractVendorObjectLiteral = (source: string) => {
+  const match = source.match(/\b(?:const|let|var)\s+vendor\b[\s\S]*?=/)
+  if (!match?.index && match?.index !== 0) {
+    throw new Error('没有找到 const vendor 配置对象')
   }
-  return { baseUrl: url.origin, endpoint: url.pathname === '/' ? '' : url.pathname }
+
+  const start = source.indexOf('{', match.index + match[0].length)
+  if (start < 0) {
+    throw new Error('vendor 配置格式不完整')
+  }
+
+  let depth = 0
+  let quote = ''
+  let escaped = false
+  let lineComment = false
+  let blockComment = false
+
+  for (let i = start; i < source.length; i += 1) {
+    const char = source[i]
+    const next = source[i + 1]
+
+    if (lineComment) {
+      if (char === '\n') lineComment = false
+      continue
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false
+        i += 1
+      }
+      continue
+    }
+    if (quote) {
+      if (escaped) {
+        escaped = false
+      } else if (char === '\\') {
+        escaped = true
+      } else if (char === quote) {
+        quote = ''
+      }
+      continue
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true
+      i += 1
+      continue
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true
+      i += 1
+      continue
+    }
+    if (char === '"' || char === '\'' || char === '`') {
+      quote = char
+      continue
+    }
+    if (char === '{') depth += 1
+    if (char === '}') {
+      depth -= 1
+      if (depth === 0) return source.slice(start, i + 1)
+    }
+  }
+
+  throw new Error('vendor 配置对象括号没有闭合')
 }
 
-const extractCurlUrl = (curl: string) => {
-  const matched = curl.match(/https?:\/\/[^\s'"\\]+/)
-  return matched?.[0] || ''
+const parseVendorConfigFromTs = (source: string): ImportedVendorConfig => {
+  const literal = extractVendorObjectLiteral(source)
+  const vendor = Function(`"use strict"; return (${literal});`)() as ImportedVendorConfig
+  if (!vendor || typeof vendor !== 'object') {
+    throw new Error('vendor 配置解析结果无效')
+  }
+  if (!Array.isArray(vendor.models) || vendor.models.length === 0) {
+    throw new Error('vendor.models 不能为空')
+  }
+  return vendor
 }
 
-const extractCurlJsonBody = (curl: string) => {
-  const dataMatch = curl.match(/(?:--data(?:-raw|-binary)?|-d)\s+(['"])([\s\S]*?)\1/i)
-  if (!dataMatch?.[2]) return null
-  const raw = dataMatch[2].replace(/\\\r?\n/g, '').trim()
+const sanitizeTsAdapterSource = (source: string) =>
+  source.replace(
+    /((?:api[_-]?key|apikey|authorization|access[_-]?token|secret|password)\s*:\s*)(['"`])(?:\\.|(?!\2)[\s\S])*?\2/gi,
+    '$1$2$2'
+  )
+
+const safeVendorMetadata = (vendor: ImportedVendorConfig) => {
+  const safeInputValues = Object.fromEntries(
+    Object.entries(vendor.inputValues || {}).filter(([key]) => !isSecretInputKey(key))
+  )
+  return {
+    id: vendor.id || '',
+    version: vendor.version || '',
+    name: vendor.name || '',
+    author: vendor.author || '',
+    description: vendor.description || '',
+    inputs: (vendor.inputs || []).map((input) => ({
+      key: input.key || '',
+      label: input.label || '',
+      type: input.type || 'text',
+      required: Boolean(input.required),
+      placeholder: input.placeholder || ''
+    })),
+    inputValues: safeInputValues
+  }
+}
+
+const safeParseSettings = () => {
+  if (!form.settings.trim()) return {}
   try {
-    return JSON.parse(raw)
+    const parsed = JSON.parse(form.settings)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : { previous_settings: form.settings }
   } catch {
-    try {
-      return JSON.parse(raw.replace(/\\"/g, '"'))
-    } catch {
-      return null
-    }
+    return { previous_settings: form.settings }
   }
 }
 
-const applyCurlTemplate = () => {
-  const curl = curlTemplate.value.trim()
-  if (!curl) {
-    ElMessage.warning('请先粘贴 curl 模板')
+const buildTsImportSettings = (vendor: ImportedVendorConfig, model: ImportedVendorModel, source: string, fileName: string) => {
+  const sanitizedSource = sanitizeTsAdapterSource(source)
+  const canStoreSource = sanitizedSource.length <= 45000
+  return JSON.stringify(
+    {
+      ...safeParseSettings(),
+      ts_adapter: {
+        source: 'uploaded_ts_file',
+        file_name: fileName,
+        imported_at: new Date().toISOString(),
+        vendor: safeVendorMetadata(vendor),
+        model: {
+          name: model.name || '',
+          modelName: model.modelName || '',
+          type: model.type || '',
+          mode: model.mode,
+          associationSkills: model.associationSkills || '',
+          audio: model.audio,
+          durationResolutionMap: model.durationResolutionMap,
+          voices: model.voices,
+          think: model.think
+        },
+        source_code: canStoreSource ? sanitizedSource : '',
+        source_omitted: !canStoreSource
+      }
+    },
+    null,
+    2
+  )
+}
+
+const filterModelsForCurrentService = (vendor: ImportedVendorConfig) => {
+  const currentType = form.service_type
+  return (vendor.models || []).filter((model) => normalizeModelType(model.type) === currentType && model.modelName)
+}
+
+const applyImportedTsModel = (vendor: ImportedVendorConfig, model: ImportedVendorModel, source: string, fileName: string) => {
+  const nextType = normalizeModelType(model.type)
+  const modelName = model.modelName?.trim()
+  if (!nextType || !modelName) {
+    ElMessage.warning('所选模型缺少 type 或 modelName，无法导入')
+    return
+  }
+  if (isEdit.value && form.service_type !== nextType) {
+    ElMessage.warning(`当前配置是${serviceTypeLabel(form.service_type)}类型，不能导入${serviceTypeLabel(nextType)}模型`)
     return
   }
 
-  const urlText = extractCurlUrl(curl)
-  if (!urlText) {
-    ElMessage.warning('没有在 curl 中识别到接口 URL')
+  form.service_type = nextType
+  form.name = model.name?.trim() || modelName
+  form.provider = vendor.id?.trim() || vendor.name?.trim() || form.provider
+  form.base_url = getVendorBaseUrl(vendor) || form.base_url
+  form.model = [modelName]
+  form.settings = buildTsImportSettings(vendor, model, source, fileName)
+
+  if (!form.base_url) {
+    ElMessage.warning('TS 文件没有识别到 baseUrl，请手动填写 BaseURL')
+  } else {
+    ElMessage.success('已从 TS 配置文件导入模型信息，API Key 请手动填写')
+  }
+}
+
+const confirmTsModelImport = (model: ImportedVendorModel) => {
+  if (!pendingTsImport.value) return
+  applyImportedTsModel(
+    pendingTsImport.value.vendor,
+    model,
+    pendingTsImport.value.source,
+    pendingTsImport.value.fileName
+  )
+  tsModelSelectVisible.value = false
+  pendingTsImport.value = null
+}
+
+const handleTsConfigFileChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  if (!/\.(ts|js|txt)$/i.test(file.name)) {
+    ElMessage.warning('请上传 .ts、.js 或 .txt 模板文件')
     return
   }
 
   try {
-    const url = new URL(urlText)
-    const { baseUrl, endpoint } = splitBaseUrlAndEndpoint(url)
-    const body = extractCurlJsonBody(curl)
-    const model = typeof body?.model === 'string' ? body.model.trim() : ''
-
-    form.provider = inferProviderFromHost(url.hostname)
-    form.base_url = baseUrl
-    form.endpoint = endpoint
-    if (model) {
-      form.model = [model]
+    const source = await file.text()
+    const vendor = parseVendorConfigFromTs(source)
+    const models = filterModelsForCurrentService(vendor)
+    if (models.length === 0) {
+      ElMessage.warning(`该 TS 文件里没有 ${serviceTypeLabel(form.service_type)} 类型的可导入模型`)
+      return
     }
-    if (!form.name.trim()) {
-      form.name = model || url.hostname
+    if (models.length === 1) {
+      applyImportedTsModel(vendor, models[0], source, file.name)
+      return
     }
-    if (body && !form.settings.trim()) {
-      const safeBody = { ...body }
-      delete safeBody.api_key
-      delete safeBody.apikey
-      delete safeBody.authorization
-      form.settings = JSON.stringify({ curl_import: { request_body: safeBody } }, null, 2)
-    }
-
-    curlImportVisible.value = false
-    ElMessage.success('已从 curl 模板填入配置，API Key 请手动填写')
+    pendingTsImport.value = { vendor, models, source, fileName: file.name }
+    tsModelSelectVisible.value = true
   } catch (error: any) {
-    ElMessage.error(error?.message || 'curl 模板解析失败')
+    ElMessage.error(error?.message || 'TS 配置文件解析失败')
   }
 }
 
@@ -701,8 +902,25 @@ onMounted(() => {
   font-size: 12px;
 }
 
-.curl-template-input {
-  margin-top: 14px;
-  font-family: 'IBM Plex Mono', monospace;
+.hidden-file-input {
+  display: none;
+}
+
+.ts-import-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid #E8E6E1;
+  border-radius: 4px;
+  background: rgba(61, 90, 128, 0.05);
+  color: #6B7280;
+  font-size: 12px;
+}
+
+.ts-import-summary strong {
+  color: #2D2D2D;
+  font-size: 14px;
 }
 </style>
