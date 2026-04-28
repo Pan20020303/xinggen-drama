@@ -66,37 +66,60 @@
                   <span class="reference-tip">{{ referenceSupportText }}</span>
                   <span class="reference-count">{{ filledReferenceCount }}/{{ currentModelConfig.maxReferenceImages }}</span>
                 </div>
-                <div class="reference-slot-row">
+                <div
+                  class="reference-slot-carousel"
+                  :class="{ 'has-scroll-controls': showReferenceScrollControls }"
+                >
                   <button
-                    v-for="(slot, index) in referenceSlots"
-                    :key="`slot-${index}`"
+                    v-if="showReferenceScrollControls"
                     type="button"
-                    class="reference-slot"
-                    :class="{ 'is-active': activeReferenceSlot === index, 'has-image': !!slot }"
-                    @click="handleReferenceSlotClick(index)"
+                    class="reference-scroll-btn"
+                    aria-label="向左浏览参考素材"
+                    @click="scrollReferenceSlots(-1)"
                   >
-                    <video
-                      v-if="slot?.mediaType === 'video'"
-                      :src="slot.previewUrl"
-                      class="reference-slot-image"
-                      muted
-                      preload="metadata"
-                    />
-                    <img v-else-if="slot" :src="slot.previewUrl" class="reference-slot-image" />
-                    <div v-else class="reference-slot-placeholder">
-                      <el-icon><Plus /></el-icon>
-                    </div>
-                    <span v-if="slot" class="reference-slot-tag" :title="slot.name">
-                      {{ slot.mediaType === 'video' ? `video${index + 1}` : `image${index + 1}` }}
-                    </span>
+                    <el-icon><ArrowLeft /></el-icon>
+                  </button>
+                  <div ref="referenceSlotScrollerRef" class="reference-slot-row">
                     <button
-                      v-if="slot"
+                      v-for="(slot, index) in referenceSlots"
+                      :key="`slot-${index}`"
                       type="button"
-                      class="reference-slot-remove"
-                      @click.stop="removeReferenceAt(index)"
+                      class="reference-slot"
+                      :class="{ 'is-active': activeReferenceSlot === index, 'has-image': !!slot }"
+                      @click="handleReferenceSlotClick(index)"
                     >
-                      <el-icon><Close /></el-icon>
+                      <video
+                        v-if="slot?.mediaType === 'video'"
+                        :src="slot.previewUrl"
+                        class="reference-slot-image"
+                        muted
+                        preload="metadata"
+                      />
+                      <img v-else-if="slot" :src="slot.previewUrl" class="reference-slot-image" />
+                      <div v-else class="reference-slot-placeholder">
+                        <el-icon><Plus /></el-icon>
+                      </div>
+                      <span v-if="slot" class="reference-slot-tag" :title="slot.name">
+                        {{ slot.mediaType === 'video' ? `video${index + 1}` : `image${index + 1}` }}
+                      </span>
+                      <button
+                        v-if="slot"
+                        type="button"
+                        class="reference-slot-remove"
+                        @click.stop="removeReferenceAt(index)"
+                      >
+                        <el-icon><Close /></el-icon>
+                      </button>
                     </button>
+                  </div>
+                  <button
+                    v-if="showReferenceScrollControls"
+                    type="button"
+                    class="reference-scroll-btn"
+                    aria-label="向右浏览参考素材"
+                    @click="scrollReferenceSlots(1)"
+                  >
+                    <el-icon><ArrowRight /></el-icon>
                   </button>
                 </div>
                 <div class="compact-reference-actions">
@@ -138,6 +161,9 @@
                   </el-button>
                   <el-button v-else :icon="MagicStick" :loading="optimizingPrompt" @click="handleOptimizePrompt">
                     提示词优化
+                  </el-button>
+                  <el-button v-if="hasCreativeDraftContent" text type="danger" @click="clearCreativeDraft">
+                    一键清空
                   </el-button>
                 </div>
               </div>
@@ -720,7 +746,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Check, Close, Delete, MagicStick, Plus, Refresh, Search, Star } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Check, Close, Delete, MagicStick, Plus, Refresh, Search, Star } from '@element-plus/icons-vue'
 import { AppHeader } from '@/components/common'
 import { useAuthStore } from '@/stores/auth'
 import { usePricingStore } from '@/stores/pricing'
@@ -772,6 +798,30 @@ const route = useRoute()
 const authStore = useAuthStore()
 const pricingStore = usePricingStore()
 const initialVideoModel = VIDEO_TOOL_MODELS[0]
+const VIDEO_TOOL_DRAFT_KEY_PREFIX = 'xinggen:tool-text-to-video:draft'
+let draftSaveTimer: number | undefined
+
+type PersistedReferenceSource = Pick<ReferenceSource, 'name' | 'url' | 'localPath' | 'previewUrl' | 'mediaType' | 'sourceType' | 'sourceId'>
+
+type VideoToolDraftForm = {
+  prompt?: string
+  model?: string
+  duration?: number
+  resolution?: string
+  aspectRatio?: string
+  motionLevel?: number
+  cameraMotion?: string
+  generateAudio?: boolean
+  watermark?: boolean
+}
+
+type VideoToolDraft = {
+  generationMode?: VideoGenerationMode
+  form?: VideoToolDraftForm
+  references?: Array<PersistedReferenceSource | null>
+  activeReferenceSlot?: number
+  updatedAt?: string
+}
 
 const resolveRouteMode = (mode?: string | null): VideoGenerationMode =>
   mode === 'image' || mode === 'reference' ? 'image' : 'text'
@@ -793,6 +843,7 @@ const selectedReferenceAssetIds = ref<string[]>([])
 const bulkDeleting = ref(false)
 const referenceInputRef = ref<HTMLInputElement | null>(null)
 const promptInputRef = ref<{ textarea?: HTMLTextAreaElement } | null>(null)
+const referenceSlotScrollerRef = ref<HTMLElement | null>(null)
 const refreshTimer = ref<number | null>(null)
 const selectedReferences = ref<Array<ReferenceSource | null>>([])
 const activeReferenceSlot = ref(0)
@@ -859,6 +910,8 @@ const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspect
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
 const remainingReferenceSlots = computed(() => Math.max(currentModelConfig.value.maxReferenceImages - filledReferenceCount.value, 0))
+const showReferenceScrollControls = computed(() => currentModelConfig.value.maxReferenceImages > 4 || referenceSlots.value.length > 4)
+const hasCreativeDraftContent = computed(() => form.prompt.trim().length > 0 || filledReferenceCount.value > 0)
 const showPromptTemplates = computed(() => generationMode.value === 'text')
 const availableModelProviders = computed(() =>
   Array.from(new Set(availableVideoModels.value.map((model) => model.provider).filter(Boolean))).sort()
@@ -1096,6 +1149,115 @@ const addToSet = (source: Set<string>, value: string) => {
   return next
 }
 
+const getDraftStorageKey = () => {
+  const identity = authStore.user?.id || authStore.user?.email || 'anonymous'
+  return `${VIDEO_TOOL_DRAFT_KEY_PREFIX}:${identity}`
+}
+
+const normalizePersistedReference = (reference?: PersistedReferenceSource | null): ReferenceSource | null => {
+  if (!reference) return null
+  const mediaType = reference.mediaType === 'video' ? 'video' : 'image'
+  const previewUrl = fixImageUrl(reference.previewUrl || reference.localPath || reference.url || '')
+  const url = fixImageUrl(reference.url || reference.localPath || reference.previewUrl || '')
+  if (!previewUrl && !url) return null
+  return {
+    name: String(reference.name || (mediaType === 'video' ? '参考视频' : '参考图')),
+    url: url || previewUrl,
+    localPath: reference.localPath,
+    previewUrl: previewUrl || url,
+    mediaType,
+    sourceType: reference.sourceType,
+    sourceId: reference.sourceId
+  }
+}
+
+const persistToolDraft = () => {
+  if (!hasCreativeDraftContent.value) {
+    localStorage.removeItem(getDraftStorageKey())
+    return
+  }
+
+  const references = selectedReferences.value.map((reference) =>
+    reference
+      ? {
+          name: reference.name,
+          url: reference.url,
+          localPath: reference.localPath,
+          previewUrl: reference.previewUrl,
+          mediaType: reference.mediaType,
+          sourceType: reference.sourceType,
+          sourceId: reference.sourceId
+        }
+      : null
+  )
+
+  const draft: VideoToolDraft = {
+    generationMode: generationMode.value,
+    form: {
+      prompt: form.prompt,
+      model: form.model,
+      duration: form.duration,
+      resolution: form.resolution,
+      aspectRatio: form.aspectRatio,
+      motionLevel: form.motionLevel,
+      cameraMotion: form.cameraMotion,
+      generateAudio: form.generateAudio,
+      watermark: form.watermark
+    },
+    references,
+    activeReferenceSlot: activeReferenceSlot.value,
+    updatedAt: new Date().toISOString()
+  }
+
+  localStorage.setItem(getDraftStorageKey(), JSON.stringify(draft))
+}
+
+const schedulePersistToolDraft = () => {
+  if (draftSaveTimer) {
+    window.clearTimeout(draftSaveTimer)
+  }
+  draftSaveTimer = window.setTimeout(persistToolDraft, 250)
+}
+
+const clearToolDraftStorage = () => {
+  if (draftSaveTimer) {
+    window.clearTimeout(draftSaveTimer)
+    draftSaveTimer = undefined
+  }
+  localStorage.removeItem(getDraftStorageKey())
+}
+
+const restoreToolDraft = () => {
+  const raw = localStorage.getItem(getDraftStorageKey())
+  if (!raw) return
+  try {
+    const draft = JSON.parse(raw) as VideoToolDraft
+    if (draft.generationMode === 'text' || draft.generationMode === 'image') {
+      generationMode.value = draft.generationMode
+    }
+
+    const savedForm = draft.form || {}
+    if (typeof savedForm.prompt === 'string') form.prompt = savedForm.prompt
+    if (typeof savedForm.model === 'string') form.model = savedForm.model
+    if (typeof savedForm.duration === 'number') form.duration = savedForm.duration
+    if (typeof savedForm.resolution === 'string') form.resolution = savedForm.resolution
+    if (typeof savedForm.aspectRatio === 'string') form.aspectRatio = savedForm.aspectRatio
+    if (typeof savedForm.motionLevel === 'number') form.motionLevel = savedForm.motionLevel
+    if (typeof savedForm.cameraMotion === 'string') form.cameraMotion = savedForm.cameraMotion
+    if (typeof savedForm.generateAudio === 'boolean') form.generateAudio = savedForm.generateAudio
+    if (typeof savedForm.watermark === 'boolean') form.watermark = savedForm.watermark
+
+    if (Array.isArray(draft.references)) {
+      selectedReferences.value = draft.references.map(normalizePersistedReference)
+    }
+    if (typeof draft.activeReferenceSlot === 'number') {
+      activeReferenceSlot.value = Math.max(0, draft.activeReferenceSlot)
+    }
+  } catch {
+    localStorage.removeItem(getDraftStorageKey())
+  }
+}
+
 const ensureReferenceCapacity = (maxReferenceImages: number) => {
   const next = [...selectedReferences.value.slice(0, Math.max(maxReferenceImages, 0))]
   while (next.length < maxReferenceImages) {
@@ -1153,6 +1315,7 @@ const assignReferenceToSlot = (reference: ReferenceSource, index = activeReferen
   selectedReferences.value = next.slice(0, max)
   const nextEmptyIndex = selectedReferences.value.findIndex((item) => !item)
   activeReferenceSlot.value = nextEmptyIndex >= 0 ? nextEmptyIndex : safeIndex
+  scrollReferenceSlotIntoView(activeReferenceSlot.value)
 }
 
 const changeGenerationMode = (mode: VideoGenerationMode) => {
@@ -1174,6 +1337,7 @@ const resetForm = () => {
   form.watermark = model.defaultWatermark
   selectedReferences.value = Array.from({ length: model.maxReferenceImages }, () => null)
   activeReferenceSlot.value = 0
+  clearToolDraftStorage()
 }
 
 const openReferencePicker = () => referenceInputRef.value?.click()
@@ -1200,8 +1364,24 @@ const pausePreviewVideo = (event: MouseEvent) => {
   if (!video) return
   video.pause()
 }
+const scrollReferenceSlots = (direction: -1 | 1) => {
+  const scroller = referenceSlotScrollerRef.value
+  if (!scroller) return
+  scroller.scrollBy({
+    left: direction * Math.max(160, Math.round(scroller.clientWidth * 0.75)),
+    behavior: 'smooth'
+  })
+}
+const scrollReferenceSlotIntoView = (index: number) => {
+  void nextTick(() => {
+    const scroller = referenceSlotScrollerRef.value
+    const slot = scroller?.querySelectorAll<HTMLElement>('.reference-slot')[index]
+    slot?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+  })
+}
 const handleReferenceSlotClick = (index: number) => {
   activeReferenceSlot.value = index
+  scrollReferenceSlotIntoView(index)
   if (!referenceSlots.value[index]) {
     openReferencePicker()
   }
@@ -1216,6 +1396,14 @@ const removeReferenceAt = (index: number) => {
 const clearAllReferences = () => {
   selectedReferences.value = Array.from({ length: currentModelConfig.value.maxReferenceImages }, () => null)
   activeReferenceSlot.value = 0
+}
+const clearCreativeDraft = () => {
+  form.prompt = ''
+  selectedReferences.value = Array.from({ length: currentModelConfig.value.maxReferenceImages }, () => null)
+  activeReferenceSlot.value = 0
+  hideReferenceMentionMenu()
+  clearToolDraftStorage()
+  ElMessage.success('已清空提示词和参考素材')
 }
 const applyPromptChip = (key: string) => {
   const template = VIDEO_PROMPT_TEMPLATES.find((item) => item.key === key)
@@ -1840,6 +2028,26 @@ watch([activeMediaTab, onlyFavorites, onlyProcessing], () => {
   void loadRightPanel()
 })
 
+watch(
+  [
+    generationMode,
+    () => form.prompt,
+    () => form.model,
+    () => form.duration,
+    () => form.resolution,
+    () => form.aspectRatio,
+    () => form.motionLevel,
+    () => form.cameraMotion,
+    () => form.generateAudio,
+    () => form.watermark,
+    selectedReferences
+  ],
+  () => {
+    schedulePersistToolDraft()
+  },
+  { deep: true }
+)
+
 watch(showReferenceDialog, (visible) => {
   if (visible) {
     selectedReferenceAssetIds.value = []
@@ -1849,6 +2057,7 @@ watch(showReferenceDialog, (visible) => {
 
 onMounted(async () => {
   await pricingStore.loadPricing(true)
+  restoreToolDraft()
   normalizeModelDependentState()
   await loadRightPanel()
   startAutoRefresh()
@@ -1857,6 +2066,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (refreshTimer.value) {
     window.clearInterval(refreshTimer.value)
+  }
+  if (draftSaveTimer) {
+    window.clearTimeout(draftSaveTimer)
   }
 })
 </script>
@@ -2040,10 +2252,46 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.reference-slot-carousel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.reference-slot-carousel.has-scroll-controls .reference-slot-row {
+  flex: 1 1 auto;
+}
+
+.reference-scroll-btn {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 56px;
+  border: 1px solid rgba(64, 158, 255, 0.2);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fff, #f2f8ff);
+  color: var(--el-color-primary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.reference-scroll-btn:hover {
+  border-color: rgba(64, 158, 255, 0.48);
+  box-shadow: 0 8px 18px rgba(64, 158, 255, 0.14);
+  transform: translateY(-1px);
+}
+
 .reference-slot-row {
   align-items: stretch;
   gap: 3px;
   flex-wrap: nowrap;
+  min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
