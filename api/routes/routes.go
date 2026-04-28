@@ -170,6 +170,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 		{
 			upload.POST("/image", deps.uploadHandler.UploadImage)
 			upload.POST("/video", deps.uploadHandler.UploadVideo)
+			upload.POST("/audio", deps.uploadHandler.UploadAudio)
 		}
 
 		// 分镜头路由

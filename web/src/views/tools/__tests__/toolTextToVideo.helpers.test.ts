@@ -72,6 +72,19 @@ describe('video prompt templates', () => {
     })
   })
 
+  it('splits Wan R2V audio references into reference voice urls', () => {
+    expect(
+      buildVideoReferencePayload('image', [
+        { url: '/static/images/a.png', localPath: 'images/a.png', mediaType: 'image' },
+        { url: '/static/audios/voice.mp3', localPath: 'audios/voice.mp3', mediaType: 'audio' }
+      ], 5)
+    ).toEqual({
+      reference_mode: 'multiple',
+      reference_image_urls: ['images/a.png'],
+      reference_voice_urls: ['audios/voice.mp3']
+    })
+  })
+
   it('returns a text-only model config fallback when model id is unknown', () => {
     expect(getVideoToolModelConfig('unknown-model').id).toBe(VIDEO_TOOL_MODELS[0].id)
   })

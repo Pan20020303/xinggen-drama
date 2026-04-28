@@ -12,7 +12,7 @@ export interface VideoPromptChip {
 export interface VideoReferenceSource {
   url: string
   localPath?: string
-  mediaType?: 'image' | 'video'
+  mediaType?: 'image' | 'video' | 'audio'
 }
 
 export type VideoGenerationMode = 'text' | 'image'
@@ -41,6 +41,7 @@ export interface VideoReferencePayload {
   image_url?: string
   image_local_path?: string
   reference_image_urls?: string[]
+  reference_voice_urls?: string[]
 }
 
 export interface VideoToolPlatformConfig {
@@ -462,12 +463,15 @@ export const buildVideoReferencePayload = (
     .filter((item): item is VideoReferenceSource => !!item && !!item.url)
     .slice(0, maxReferenceImages)
 
-  if (validReferences.length === 0) {
+  const visualReferences = validReferences.filter((reference) => reference.mediaType !== 'audio')
+  const audioReferences = validReferences.filter((reference) => reference.mediaType === 'audio')
+
+  if (visualReferences.length === 0) {
     return { reference_mode: 'none' }
   }
 
-  if (validReferences.length === 1) {
-    const [reference] = validReferences
+  if (visualReferences.length === 1 && audioReferences.length === 0) {
+    const [reference] = visualReferences
     return {
       reference_mode: 'single',
       image_url: reference.url,
@@ -475,8 +479,12 @@ export const buildVideoReferencePayload = (
     }
   }
 
-  return {
+  const payload: VideoReferencePayload = {
     reference_mode: 'multiple',
-    reference_image_urls: validReferences.map((reference) => reference.localPath || reference.url)
+    reference_image_urls: visualReferences.map((reference) => reference.localPath || reference.url)
   }
+  if (audioReferences.length > 0) {
+    payload.reference_voice_urls = audioReferences.map((reference) => reference.localPath || reference.url)
+  }
+  return payload
 }

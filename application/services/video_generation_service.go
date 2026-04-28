@@ -48,6 +48,19 @@ func isVideoReferenceURL(url string) bool {
 		strings.Contains(normalized, ".avi")
 }
 
+func isAudioReferenceURL(url string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(url))
+	return strings.HasPrefix(normalized, "data:audio/") ||
+		strings.Contains(normalized, ".mp3") ||
+		strings.Contains(normalized, ".wav") ||
+		strings.Contains(normalized, ".m4a") ||
+		strings.Contains(normalized, ".aac") ||
+		strings.Contains(normalized, ".ogg") ||
+		strings.Contains(normalized, ".oga") ||
+		strings.Contains(normalized, ".flac") ||
+		strings.Contains(normalized, ".amr")
+}
+
 func NewVideoGenerationService(db *gorm.DB, cfg *config.Config, transferService *ResourceTransferService, localStorage *storage.LocalStorage, aiService *AIService, dispatcher JobDispatcher, log *logger.Logger, promptI18n *PromptI18n) *VideoGenerationService {
 	service := &VideoGenerationService{
 		db:              db,
@@ -102,6 +115,7 @@ type GenerateVideoRequest struct {
 
 	// 澶氬浘妯″紡
 	ReferenceImageURLs []string `json:"reference_image_urls"`
+	ReferenceVoiceURLs []string `json:"reference_voice_urls"`
 	ReferenceMap       any      `json:"reference_map"`
 
 	Prompt        string  `json:"prompt" binding:"required,min=5,max=5000"`
@@ -194,6 +208,11 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 			videoGen.ReferenceMap = &referenceMapStr
 		}
 	}
+	buildStoredReferenceURLs := func() []string {
+		referenceURLs := append([]string{}, request.ReferenceImageURLs...)
+		referenceURLs = append(referenceURLs, request.ReferenceVoiceURLs...)
+		return referenceURLs
+	}
 
 	switch request.ReferenceMode {
 	case "single":
@@ -217,8 +236,9 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 		}
 	case "multiple":
 		// 澶氬浘妯″紡
-		if len(request.ReferenceImageURLs) > 0 {
-			referenceImagesJSON, err := json.Marshal(request.ReferenceImageURLs)
+		referenceURLs := buildStoredReferenceURLs()
+		if len(referenceURLs) > 0 {
+			referenceImagesJSON, err := json.Marshal(referenceURLs)
 			if err == nil {
 				referenceImagesStr := string(referenceImagesJSON)
 				videoGen.ReferenceImageURLs = &referenceImagesStr
@@ -237,8 +257,8 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 			videoGen.LastFrameURL = request.LastFrameURL
 			mode := "first_last"
 			videoGen.ReferenceMode = &mode
-		} else if len(request.ReferenceImageURLs) > 0 {
-			referenceImagesJSON, err := json.Marshal(request.ReferenceImageURLs)
+		} else if len(request.ReferenceImageURLs) > 0 || len(request.ReferenceVoiceURLs) > 0 {
+			referenceImagesJSON, err := json.Marshal(buildStoredReferenceURLs())
 			if err == nil {
 				referenceImagesStr := string(referenceImagesJSON)
 				videoGen.ReferenceImageURLs = &referenceImagesStr
@@ -390,7 +410,12 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 				var imageURLs []string
 				if err := json.Unmarshal([]byte(*videoGen.ReferenceImageURLs), &imageURLs); err == nil {
 					var base64Images []string
+					var referenceVoices []string
 					for _, imgURL := range imageURLs {
+						if isAudioReferenceURL(imgURL) {
+							referenceVoices = append(referenceVoices, s.prepareVideoReferenceURL(imgURL))
+							continue
+						}
 						if isVideoReferenceURL(imgURL) {
 							base64Images = append(base64Images, s.prepareVideoReferenceURL(imgURL))
 							continue
@@ -403,7 +428,12 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 							base64Images = append(base64Images, base64Img)
 						}
 					}
-					opts = append(opts, video.WithReferenceImages(base64Images))
+					if len(base64Images) > 0 {
+						opts = append(opts, video.WithReferenceImages(base64Images))
+					}
+					if len(referenceVoices) > 0 {
+						opts = append(opts, video.WithReferenceVoices(referenceVoices))
+					}
 				}
 			}
 		}

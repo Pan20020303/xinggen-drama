@@ -26,8 +26,9 @@ type AliyunWanxClient struct {
 }
 
 type aliyunWanxMedia struct {
-	Type string `json:"type"`
-	URL  string `json:"url"`
+	Type           string `json:"type"`
+	URL            string `json:"url"`
+	ReferenceVoice string `json:"reference_voice,omitempty"`
 }
 
 type aliyunWanxRequest struct {
@@ -171,7 +172,7 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 
 	isR2V := isAliyunWanxR2VModel(model)
 	usedMediaTypes := map[string]struct{}{}
-	appendMedia := func(mediaType, url string) {
+	appendMedia := func(mediaType, url string, referenceVoice string) {
 		if mediaType == "" || strings.TrimSpace(url) == "" {
 			return
 		}
@@ -184,8 +185,9 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			usedMediaTypes[mediaType] = struct{}{}
 		}
 		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
-			Type: mediaType,
-			URL:  url,
+			Type:           mediaType,
+			URL:            url,
+			ReferenceVoice: strings.TrimSpace(referenceVoice),
 		})
 	}
 	if imageURL != "" {
@@ -196,13 +198,28 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 		if uploaded {
 			needsOSSResolve = true
 		}
-		appendMedia(aliyunWanxReferenceMediaType(preparedURL, 0, isR2V), preparedURL)
+		appendMedia(aliyunWanxReferenceMediaType(preparedURL, 0, isR2V), preparedURL, "")
 	}
 	if options.FirstFrameURL != "" {
-		appendMedia("first_frame", options.FirstFrameURL)
+		appendMedia("first_frame", options.FirstFrameURL, "")
 	}
 	if options.LastFrameURL != "" {
-		appendMedia("last_frame", options.LastFrameURL)
+		appendMedia("last_frame", options.LastFrameURL, "")
+	}
+	preparedVoiceURLs := make([]string, 0, len(options.ReferenceVoiceURLs))
+	for _, voiceURL := range options.ReferenceVoiceURLs {
+		voiceURL = strings.TrimSpace(voiceURL)
+		if voiceURL == "" {
+			continue
+		}
+		preparedURL, uploaded, err := c.prepareMediaURL(voiceURL)
+		if err != nil {
+			return nil, err
+		}
+		if uploaded {
+			needsOSSResolve = true
+		}
+		preparedVoiceURLs = append(preparedVoiceURLs, preparedURL)
 	}
 	for index, refURL := range options.ReferenceImageURLs {
 		refURL = strings.TrimSpace(refURL)
@@ -217,7 +234,11 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			needsOSSResolve = true
 		}
 		mediaType := aliyunWanxReferenceMediaType(preparedURL, index, isR2V)
-		appendMedia(mediaType, preparedURL)
+		referenceVoice := ""
+		if isR2V && index < len(preparedVoiceURLs) {
+			referenceVoice = preparedVoiceURLs[index]
+		}
+		appendMedia(mediaType, preparedURL, referenceVoice)
 	}
 
 	if options.Resolution != "" {

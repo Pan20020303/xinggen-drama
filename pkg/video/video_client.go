@@ -45,6 +45,7 @@ type VideoOptions struct {
 	FirstFrameURL      string
 	LastFrameURL       string
 	ReferenceImageURLs []string
+	ReferenceVoiceURLs []string
 }
 
 type VideoOption func(*VideoOptions)
@@ -130,6 +131,12 @@ func WithLastFrame(url string) VideoOption {
 func WithReferenceImages(urls []string) VideoOption {
 	return func(o *VideoOptions) {
 		o.ReferenceImageURLs = urls
+	}
+}
+
+func WithReferenceVoices(urls []string) VideoOption {
+	return func(o *VideoOptions) {
+		o.ReferenceVoiceURLs = urls
 	}
 }
 
