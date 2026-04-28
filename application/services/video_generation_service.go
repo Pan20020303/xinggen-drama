@@ -104,7 +104,7 @@ type GenerateVideoRequest struct {
 	ReferenceImageURLs []string `json:"reference_image_urls"`
 	ReferenceMap       any      `json:"reference_map"`
 
-	Prompt        string  `json:"prompt" binding:"required,min=5,max=2000"`
+	Prompt        string  `json:"prompt" binding:"required,min=5,max=5000"`
 	Provider      string  `json:"provider"`
 	Model         string  `json:"model"`
 	Duration      *int    `json:"duration"`

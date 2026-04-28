@@ -200,7 +200,7 @@ export const inferVideoToolModelConfig = (
       normalizedModel.includes('wanx2.7') ||
       normalizedModel.includes('wanx-2.7') ||
       normalizedModel.includes('2.7')
-    const maxReferences = isReferenceToVideo ? 5 : isImageToVideo ? 9 : 0
+    const maxReferences = isReferenceToVideo ? 5 : isImageToVideo ? 2 : 0
     const durationOptions = isWan27
       ? createNumberRange(1, 15)
       : isReferenceToVideo

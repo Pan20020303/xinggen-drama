@@ -173,7 +173,7 @@
                   v-model="form.prompt"
                   type="textarea"
                   :rows="7"
-                  maxlength="2000"
+                  :maxlength="USER_PROMPT_MAX_LENGTH"
                   show-word-limit
                   :placeholder="generationMode === 'image' ? '描述希望如何参考已有图片生成视频，可输入 @ 选择参考图' : '描述你想生成的视频内容'"
                   @input="handlePromptInput"
@@ -806,6 +806,8 @@ const authStore = useAuthStore()
 const pricingStore = usePricingStore()
 const initialVideoModel = VIDEO_TOOL_MODELS[0]
 const VIDEO_TOOL_DRAFT_KEY_PREFIX = 'xinggen:tool-text-to-video:draft'
+const USER_PROMPT_MAX_LENGTH = 2000
+const GENERATION_PROMPT_MAX_LENGTH = 5000
 let draftSaveTimer: number | undefined
 
 type PersistedReferenceSource = Pick<ReferenceSource, 'name' | 'url' | 'localPath' | 'previewUrl' | 'mediaType' | 'sourceType' | 'sourceId'>
@@ -1948,16 +1950,26 @@ const handleGenerate = async () => {
     ElMessage.warning('请输入提示词')
     return
   }
+  if (form.prompt.trim().length < 5) {
+    ElMessage.warning('提示词至少输入 5 个字')
+    return
+  }
 
   if (generationMode.value === 'image' && filledReferenceCount.value === 0) {
     ElMessage.warning('请至少选择一张参考图')
     return
   }
 
+  const generationPrompt = buildPromptForGeneration()
+  if (generationPrompt.length > GENERATION_PROMPT_MAX_LENGTH) {
+    ElMessage.warning(`提示词加参考素材说明后超过 ${GENERATION_PROMPT_MAX_LENGTH} 字，请缩短提示词或减少参考素材`)
+    return
+  }
+
   submitting.value = true
   try {
     const payload: GenerateVideoRequest = {
-      prompt: buildPromptForGeneration(),
+      prompt: generationPrompt,
       provider: currentModelConfig.value.provider,
       model: form.model,
       duration: form.duration,

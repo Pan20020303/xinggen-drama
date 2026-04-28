@@ -8,6 +8,7 @@ import {
   fillVideoPromptFromTemplate,
   pickRandomVideoPromptTemplate,
   buildVideoReferencePayload,
+  inferVideoToolModelConfig,
   resolveAllowedVideoMode
 } from '../toolTextToVideo.helpers'
 
@@ -73,6 +74,21 @@ describe('video prompt templates', () => {
 
   it('returns a text-only model config fallback when model id is unknown', () => {
     expect(getVideoToolModelConfig('unknown-model').id).toBe(VIDEO_TOOL_MODELS[0].id)
+  })
+
+  it('limits Wan image-to-video to first and last frame references', () => {
+    const model = inferVideoToolModelConfig('wan2.7-i2v', 'aliyun')
+
+    expect(model.maxReferenceImages).toBe(2)
+    expect(model.durationOptions[0]).toBe(1)
+    expect(model.durationOptions.at(-1)).toBe(15)
+  })
+
+  it('keeps Wan reference-to-video multi-reference capacity', () => {
+    const model = inferVideoToolModelConfig('wan2.7-r2v', 'aliyun')
+
+    expect(model.maxReferenceImages).toBe(5)
+    expect(model.aspectRatioOptions).toContain('4:3')
   })
 
   it('forces image mode back to text when selected model does not support image references', () => {

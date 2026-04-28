@@ -170,6 +170,24 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 	needsOSSResolve := false
 
 	isR2V := isAliyunWanxR2VModel(model)
+	usedMediaTypes := map[string]struct{}{}
+	appendMedia := func(mediaType, url string) {
+		if mediaType == "" || strings.TrimSpace(url) == "" {
+			return
+		}
+		// Wan i2v accepts only one media item per role, such as first_frame and last_frame.
+		// R2V intentionally allows repeated reference_image/reference_video items.
+		if !isR2V {
+			if _, exists := usedMediaTypes[mediaType]; exists {
+				return
+			}
+			usedMediaTypes[mediaType] = struct{}{}
+		}
+		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
+			Type: mediaType,
+			URL:  url,
+		})
+	}
 	if imageURL != "" {
 		preparedURL, uploaded, err := c.prepareMediaURL(imageURL)
 		if err != nil {
@@ -178,26 +196,13 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 		if uploaded {
 			needsOSSResolve = true
 		}
-		mediaType := "first_frame"
-		if isR2V {
-			mediaType = aliyunWanxReferenceMediaType(preparedURL, 0, true)
-		}
-		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
-			Type: mediaType,
-			URL:  preparedURL,
-		})
+		appendMedia(aliyunWanxReferenceMediaType(preparedURL, 0, isR2V), preparedURL)
 	}
 	if options.FirstFrameURL != "" {
-		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
-			Type: "first_frame",
-			URL:  options.FirstFrameURL,
-		})
+		appendMedia("first_frame", options.FirstFrameURL)
 	}
 	if options.LastFrameURL != "" {
-		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
-			Type: "last_frame",
-			URL:  options.LastFrameURL,
-		})
+		appendMedia("last_frame", options.LastFrameURL)
 	}
 	for index, refURL := range options.ReferenceImageURLs {
 		refURL = strings.TrimSpace(refURL)
@@ -212,10 +217,7 @@ func (c *AliyunWanxClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			needsOSSResolve = true
 		}
 		mediaType := aliyunWanxReferenceMediaType(preparedURL, index, isR2V)
-		reqBody.Input.Media = append(reqBody.Input.Media, aliyunWanxMedia{
-			Type: mediaType,
-			URL:  preparedURL,
-		})
+		appendMedia(mediaType, preparedURL)
 	}
 
 	if options.Resolution != "" {
