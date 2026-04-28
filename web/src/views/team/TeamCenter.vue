@@ -1427,12 +1427,24 @@ h1 {
 
 .usage-result-detail {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) 300px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 300px);
   gap: 20px;
+  max-height: min(72vh, 680px);
+  overflow: hidden;
+}
+
+:deep(.usage-result-dialog) {
+  max-width: calc(100vw - 48px);
+}
+
+:deep(.usage-result-dialog .el-dialog__body) {
+  max-height: calc(100vh - 180px);
+  overflow: hidden;
 }
 
 .usage-result-preview-box {
-  min-height: 360px;
+  min-height: 0;
+  height: min(62vh, 540px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1444,15 +1456,21 @@ h1 {
 .usage-result-preview-box img,
 .usage-result-preview-box video {
   width: 100%;
-  max-height: 68vh;
+  height: 100%;
+  max-height: 100%;
   object-fit: contain;
   background: #0f172a;
 }
 
 .usage-result-info {
+  min-height: 0;
+  max-height: min(62vh, 540px);
   display: grid;
   align-content: start;
   gap: 12px;
+  overflow: hidden auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
 }
 
 .usage-result-info > div {
@@ -1476,11 +1494,15 @@ h1 {
 
 .usage-prompt-block p,
 .usage-error-block p {
+  max-height: 180px;
   margin: 0;
+  overflow: auto;
+  padding-right: 4px;
   color: #334155;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
+  scrollbar-width: thin;
 }
 
 .usage-error-block {
@@ -1599,6 +1621,33 @@ h1 {
 
   .usage-result-detail {
     grid-template-columns: 1fr;
+    max-height: calc(100vh - 180px);
+    overflow: auto;
+  }
+
+  :deep(.usage-result-dialog .el-dialog__body) {
+    overflow: auto;
+  }
+
+  .usage-result-preview-box {
+    height: auto;
+    min-height: 260px;
+  }
+
+  .usage-result-preview-box img,
+  .usage-result-preview-box video {
+    height: auto;
+    max-height: 52vh;
+  }
+
+  .usage-result-info {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .usage-prompt-block p,
+  .usage-error-block p {
+    max-height: 220px;
   }
 }
 </style>
