@@ -282,6 +282,38 @@
                 <el-table-column label="状态" width="110">
                   <template #default="{ row }">{{ statusLabel(row.status) }}</template>
                 </el-table-column>
+                <el-table-column label="调用结果" width="190">
+                  <template #default="{ row }">
+                    <button
+                      v-if="usageResultUrl(row)"
+                      type="button"
+                      class="usage-result-card"
+                      @click="openUsageResult(row)"
+                    >
+                      <video
+                        v-if="isUsageVideoResult(row)"
+                        :src="usageResultUrl(row)"
+                        :poster="usageResultThumbnail(row)"
+                        muted
+                        preload="metadata"
+                      />
+                      <img v-else :src="usageResultThumbnail(row) || usageResultUrl(row)" />
+                      <span>查看结果</span>
+                    </button>
+                    <button
+                      v-else-if="row.status === 'failed'"
+                      type="button"
+                      class="usage-result-failed"
+                      @click="openUsageResult(row)"
+                    >
+                      查看失败原因
+                    </button>
+                    <el-tag v-else-if="row.status === 'pending' || row.status === 'processing'" type="warning" effect="plain">
+                      {{ statusLabel(row.status) }}
+                    </el-tag>
+                    <span v-else class="muted-text">暂无结果</span>
+                  </template>
+                </el-table-column>
                 <el-table-column label="提示词/说明" min-width="280">
                   <template #default="{ row }">
                     <span class="prompt-preview">{{ row.prompt || '-' }}</span>
@@ -374,6 +406,57 @@
         </div>
       </section>
     </el-drawer>
+
+    <el-dialog
+      v-model="usageResultDialogVisible"
+      :title="selectedUsageLog ? `${resourceLabel(selectedUsageLog.resource_type)}调用结果` : '调用结果'"
+      width="980px"
+      class="usage-result-dialog"
+    >
+      <div v-if="selectedUsageLog" class="usage-result-detail">
+        <div class="usage-result-preview-box">
+          <video
+            v-if="isUsageVideoResult(selectedUsageLog) && usageResultUrl(selectedUsageLog)"
+            :src="usageResultUrl(selectedUsageLog)"
+            :poster="usageResultThumbnail(selectedUsageLog)"
+            controls
+            preload="metadata"
+          />
+          <img
+            v-else-if="usageResultUrl(selectedUsageLog)"
+            :src="usageResultUrl(selectedUsageLog)"
+            :alt="selectedUsageLog.prompt || '调用结果'"
+          />
+          <el-empty v-else :description="selectedUsageLog.status === 'failed' ? '生成失败，无结果文件' : '结果还未生成'" />
+        </div>
+        <aside class="usage-result-info">
+          <div>
+            <span>状态</span>
+            <strong>{{ statusLabel(selectedUsageLog.status) }}</strong>
+          </div>
+          <div>
+            <span>成员</span>
+            <strong>{{ selectedUsageLog.user?.display_name || selectedUsageLog.user?.email || `用户 #${selectedUsageLog.user_id}` }}</strong>
+          </div>
+          <div>
+            <span>模型</span>
+            <strong>{{ selectedUsageLog.model || '-' }}</strong>
+          </div>
+          <div>
+            <span>时间</span>
+            <strong>{{ formatDate(selectedUsageLog.created_at) }}</strong>
+          </div>
+          <div v-if="selectedUsageLog.error_msg" class="usage-error-block">
+            <span>失败原因</span>
+            <p>{{ selectedUsageLog.error_msg }}</p>
+          </div>
+          <div class="usage-prompt-block">
+            <span>提示词/说明</span>
+            <p>{{ selectedUsageLog.prompt || '-' }}</p>
+          </div>
+        </aside>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -392,6 +475,7 @@ import {
   type TeamUsageSummary
 } from '../../api/team'
 import type { Asset } from '../../types/asset'
+import { fixImageUrl } from '../../utils/image'
 
 const route = useRoute()
 const router = useRouter()
@@ -404,6 +488,7 @@ const creating = ref(false)
 const joining = ref(false)
 const createDialogVisible = ref(false)
 const assetDrawerVisible = ref(false)
+const usageResultDialogVisible = ref(false)
 const activeTab = ref('members')
 const tokenChartRef = ref<HTMLElement>()
 const costChartRef = ref<HTMLElement>()
@@ -417,6 +502,7 @@ const analyticsSummary = ref<TeamUsageSummary>()
 const selectedTeamId = ref<number>()
 const selectedTeam = ref<Team>()
 const selectedAssetMember = ref<TeamMemberAnalytics>()
+const selectedUsageLog = ref<TeamUsageLog>()
 const latestInviteLink = ref('')
 const createNameError = ref('')
 const pendingInviteCode = computed(() => {
@@ -802,6 +888,23 @@ function statusLabel(status?: string) {
     completed: '成功',
     failed: '失败'
   }[status || ''] || status || '-'
+}
+
+function usageResultUrl(row: TeamUsageLog) {
+  return fixImageUrl(row.result_local_path || row.result_url || '')
+}
+
+function usageResultThumbnail(row: TeamUsageLog) {
+  return fixImageUrl(row.thumbnail_url || row.result_local_path || row.result_url || '')
+}
+
+function isUsageVideoResult(row: TeamUsageLog) {
+  return row.resource_type === 'video'
+}
+
+function openUsageResult(row: TeamUsageLog) {
+  selectedUsageLog.value = row
+  usageResultDialogVisible.value = true
 }
 
 function memberDisplayName(member: TeamMember) {
@@ -1269,6 +1372,122 @@ h1 {
   white-space: nowrap;
 }
 
+.usage-result-card {
+  width: 156px;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid rgba(14, 165, 233, 0.18);
+  border-radius: 12px;
+  background: #f8fbff;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+
+.usage-result-card:hover {
+  border-color: rgba(14, 165, 233, 0.48);
+  box-shadow: 0 8px 22px rgba(14, 165, 233, 0.12);
+}
+
+.usage-result-card img,
+.usage-result-card video {
+  width: 58px;
+  height: 40px;
+  display: block;
+  border-radius: 9px;
+  object-fit: cover;
+  background: #e2e8f0;
+}
+
+.usage-result-card span {
+  min-width: 0;
+  color: #0284c7;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.usage-result-failed {
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: #fee2e2;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.muted-text {
+  color: #94a3b8;
+}
+
+.usage-result-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 300px;
+  gap: 20px;
+}
+
+.usage-result-preview-box {
+  min-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #0f172a;
+}
+
+.usage-result-preview-box img,
+.usage-result-preview-box video {
+  width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+  background: #0f172a;
+}
+
+.usage-result-info {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.usage-result-info > div {
+  padding: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 14px;
+  background: #f8fafc;
+}
+
+.usage-result-info span {
+  display: block;
+  margin-bottom: 5px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.usage-result-info strong {
+  color: #0f172a;
+  word-break: break-all;
+}
+
+.usage-prompt-block p,
+.usage-error-block p {
+  margin: 0;
+  color: #334155;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.usage-error-block {
+  border-color: #fecdd3 !important;
+  background: #fff1f2 !important;
+}
+
 .pagination-row {
   justify-content: flex-end;
   margin-top: 14px;
@@ -1375,6 +1594,10 @@ h1 {
 
   .dashboard-summary,
   .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .usage-result-detail {
     grid-template-columns: 1fr;
   }
 }

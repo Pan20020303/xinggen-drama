@@ -59,6 +59,8 @@ export interface GenerateVideoRequest {
   motion_level?: number
   camera_motion?: string
   seed?: number
+  generate_audio?: boolean
+  watermark?: boolean
   reference_mode?: string   // 参考图模式：single, first_last, multiple, none
   first_frame_url?: string  // 首帧图片URL
   last_frame_url?: string   // 尾帧图片URL

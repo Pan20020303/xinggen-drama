@@ -89,19 +89,24 @@ type TeamUsageLogFilters struct {
 }
 
 type TeamUsageLog struct {
-	ID           string       `json:"id"`
-	UserID       uint         `json:"user_id"`
-	User         *models.User `json:"user,omitempty"`
-	ResourceType string       `json:"resource_type"`
-	ResourceID   uint         `json:"resource_id,omitempty"`
-	Provider     string       `json:"provider,omitempty"`
-	Model        string       `json:"model,omitempty"`
-	Prompt       string       `json:"prompt,omitempty"`
-	Status       string       `json:"status,omitempty"`
-	Tokens       int          `json:"tokens,omitempty"`
-	Credits      int          `json:"credits,omitempty"`
-	ReferenceID  string       `json:"reference_id,omitempty"`
-	CreatedAt    time.Time    `json:"created_at"`
+	ID              string       `json:"id"`
+	UserID          uint         `json:"user_id"`
+	User            *models.User `json:"user,omitempty"`
+	ResourceType    string       `json:"resource_type"`
+	ResourceID      uint         `json:"resource_id,omitempty"`
+	Provider        string       `json:"provider,omitempty"`
+	Model           string       `json:"model,omitempty"`
+	Prompt          string       `json:"prompt,omitempty"`
+	Status          string       `json:"status,omitempty"`
+	Tokens          int          `json:"tokens,omitempty"`
+	Credits         int          `json:"credits,omitempty"`
+	ReferenceID     string       `json:"reference_id,omitempty"`
+	ResultURL       string       `json:"result_url,omitempty"`
+	ResultLocalPath string       `json:"result_local_path,omitempty"`
+	ThumbnailURL    string       `json:"thumbnail_url,omitempty"`
+	ErrorMsg        string       `json:"error_msg,omitempty"`
+	CompletedAt     *time.Time   `json:"completed_at,omitempty"`
+	CreatedAt       time.Time    `json:"created_at"`
 }
 
 func (s *TeamService) CreateTeam(userID uint, req *CreateTeamRequest) (*models.Team, error) {
@@ -466,17 +471,22 @@ func (s *TeamService) ListUsageLogs(userID uint, teamID uint, filters TeamUsageL
 				refIDs = append(refIDs, ref)
 			}
 			logs = append(logs, TeamUsageLog{
-				ID:           fmt.Sprintf("image-%d", item.ID),
-				UserID:       item.UserID,
-				User:         userByID[item.UserID],
-				ResourceType: "image",
-				ResourceID:   item.ID,
-				Provider:     item.Provider,
-				Model:        item.Model,
-				Prompt:       item.Prompt,
-				Status:       string(item.Status),
-				ReferenceID:  ref,
-				CreatedAt:    item.CreatedAt,
+				ID:              fmt.Sprintf("image-%d", item.ID),
+				UserID:          item.UserID,
+				User:            userByID[item.UserID],
+				ResourceType:    "image",
+				ResourceID:      item.ID,
+				Provider:        item.Provider,
+				Model:           item.Model,
+				Prompt:          item.Prompt,
+				Status:          string(item.Status),
+				ReferenceID:     ref,
+				ResultURL:       derefString(item.ImageURL),
+				ResultLocalPath: derefString(item.LocalPath),
+				ThumbnailURL:    derefString(item.LocalPath),
+				ErrorMsg:        derefString(item.ErrorMsg),
+				CompletedAt:     item.CompletedAt,
+				CreatedAt:       item.CreatedAt,
 			})
 		}
 	}
@@ -492,17 +502,22 @@ func (s *TeamService) ListUsageLogs(userID uint, teamID uint, filters TeamUsageL
 				refIDs = append(refIDs, ref)
 			}
 			logs = append(logs, TeamUsageLog{
-				ID:           fmt.Sprintf("video-%d", item.ID),
-				UserID:       item.UserID,
-				User:         userByID[item.UserID],
-				ResourceType: "video",
-				ResourceID:   item.ID,
-				Provider:     item.Provider,
-				Model:        item.Model,
-				Prompt:       item.Prompt,
-				Status:       string(item.Status),
-				ReferenceID:  ref,
-				CreatedAt:    item.CreatedAt,
+				ID:              fmt.Sprintf("video-%d", item.ID),
+				UserID:          item.UserID,
+				User:            userByID[item.UserID],
+				ResourceType:    "video",
+				ResourceID:      item.ID,
+				Provider:        item.Provider,
+				Model:           item.Model,
+				Prompt:          item.Prompt,
+				Status:          string(item.Status),
+				ReferenceID:     ref,
+				ResultURL:       derefString(item.VideoURL),
+				ResultLocalPath: derefString(item.LocalPath),
+				ThumbnailURL:    firstNonEmpty(derefString(item.FirstFrameURL), derefString(item.ImageURL), derefString(item.LocalPath)),
+				ErrorMsg:        derefString(item.ErrorMsg),
+				CompletedAt:     item.CompletedAt,
+				CreatedAt:       item.CreatedAt,
 			})
 		}
 	}
@@ -824,6 +839,15 @@ func uniqueStrings(values []string) []string {
 		result = append(result, value)
 	}
 	return result
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func derefInt(value *int) int {

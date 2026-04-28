@@ -51,6 +51,9 @@ export interface VideoToolPlatformConfig {
   is_active?: boolean
 }
 
+const createNumberRange = (start: number, end: number) =>
+  Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => start + index)
+
 export const VIDEO_TOOL_MODELS: VideoToolModelConfig[] = [
   {
     id: 'doubao-seedance-1-5-pro-251215',
@@ -191,8 +194,18 @@ export const inferVideoToolModelConfig = (
     const isImageToVideo = normalizedModel.includes('i2v')
     const isReferenceToVideo = normalizedModel.includes('r2v')
     const isTextToVideo = normalizedModel.includes('t2v')
+    const isWan27 =
+      normalizedModel.includes('wan2.7') ||
+      normalizedModel.includes('wan-2.7') ||
+      normalizedModel.includes('wanx2.7') ||
+      normalizedModel.includes('wanx-2.7') ||
+      normalizedModel.includes('2.7')
     const maxReferences = isReferenceToVideo ? 5 : isImageToVideo ? 9 : 0
-    const durationOptions = isReferenceToVideo ? [2, 3, 4, 5, 6, 7, 8, 9, 10] : [5, 10]
+    const durationOptions = isWan27
+      ? createNumberRange(1, 15)
+      : isReferenceToVideo
+        ? [2, 3, 4, 5, 6, 7, 8, 9, 10]
+        : [5, 10]
     const aspectRatioOptions = isReferenceToVideo
       ? ['16:9', '9:16', '1:1', '4:3', '3:4']
       : ['16:9', '9:16']
@@ -423,8 +436,8 @@ export const resolveAllowedVideoMode = (
   return requestedMode
 }
 
-export const createReferenceSlots = (
-  references: Array<VideoReferenceSource | null>,
+export const createReferenceSlots = <T extends VideoReferenceSource>(
+  references: Array<T | null>,
   maxReferenceImages: number
 ) => {
   const max = Math.max(maxReferenceImages, 0)

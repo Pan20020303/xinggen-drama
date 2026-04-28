@@ -83,6 +83,11 @@ export interface TeamUsageLog {
   tokens?: number
   credits?: number
   reference_id?: string
+  result_url?: string
+  result_local_path?: string
+  thumbnail_url?: string
+  error_msg?: string
+  completed_at?: string
   created_at: string
 }
 

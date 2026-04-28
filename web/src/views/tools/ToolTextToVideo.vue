@@ -793,6 +793,13 @@ type ReferenceMentionOption = {
   canonicalName: string
 }
 
+type VideoReferenceDetailItem = {
+  key: string
+  url: string
+  label: string
+  alias?: string
+}
+
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
@@ -1556,7 +1563,7 @@ const parseJsonArray = <T,>(value?: string): T[] => {
     return []
   }
 }
-const resolveVideoReferenceItems = (video: VideoGeneration) => {
+const resolveVideoReferenceItems = (video: VideoGeneration): VideoReferenceDetailItem[] => {
   const referenceMap = parseJsonArray<{
     alias?: string
     image_key?: string
@@ -1564,35 +1571,29 @@ const resolveVideoReferenceItems = (video: VideoGeneration) => {
     url?: string
     local_path?: string
   }>(video.reference_map)
-  const mapped = referenceMap
-    .map((item, index) => {
-      const url = fixImageUrl(item.local_path || item.url || '')
-      return url
-        ? {
-            key: `map-${index}-${url}`,
-            url,
-            label: item.image_key || `image_${index + 1}`,
-            alias: item.alias || item.name
-          }
-        : null
-    })
-    .filter((item): item is { key: string; url: string; label: string; alias?: string } => Boolean(item))
+  const mapped = referenceMap.flatMap((item, index): VideoReferenceDetailItem[] => {
+    const url = fixImageUrl(item.local_path || item.url || '')
+    if (!url) return []
+    return [{
+      key: `map-${index}-${url}`,
+      url,
+      label: item.image_key || `image_${index + 1}`,
+      alias: item.alias || item.name
+    }]
+  })
   if (mapped.length > 0) return mapped
 
   const urls = parseJsonArray<string>(video.reference_image_urls)
   if (urls.length > 0) {
-    return urls
-      .map((url, index) => {
-        const fixedUrl = fixImageUrl(url)
-        return fixedUrl
-          ? {
-              key: `url-${index}-${fixedUrl}`,
-              url: fixedUrl,
-              label: `image_${index + 1}`
-            }
-          : null
-      })
-      .filter((item): item is { key: string; url: string; label: string } => Boolean(item))
+    return urls.flatMap((url, index): VideoReferenceDetailItem[] => {
+      const fixedUrl = fixImageUrl(url)
+      if (!fixedUrl) return []
+      return [{
+        key: `url-${index}-${fixedUrl}`,
+        url: fixedUrl,
+        label: `image_${index + 1}`
+      }]
+    })
   }
 
   const singleUrl = fixImageUrl(video.image_url || video.first_frame_url || '')
