@@ -157,7 +157,7 @@
                     {{ chip.label }}
                   </el-button>
                 </div>
-                <div v-else class="prompt-mode-hint">图生视频不显示模板，建议先选择参考图后再优化提示词</div>
+                <div v-else class="prompt-mode-hint">可输入 @ 引用参考</div>
                 <div class="prompt-toolbar-actions">
                   <el-button v-if="showPromptTemplates" circle class="dice-btn" @click="applyRandomPrompt">
                     <el-icon><Refresh /></el-icon>
@@ -175,7 +175,7 @@
                   ref="promptInputRef"
                   v-model="form.prompt"
                   type="textarea"
-                  :rows="7"
+                  :rows="5"
                   :maxlength="USER_PROMPT_MAX_LENGTH"
                   show-word-limit
                   :placeholder="generationMode === 'image' ? '描述希望如何参考已有素材生成视频，可输入 @ 选择参考素材' : '描述你想生成的视频内容'"
@@ -187,6 +187,10 @@
                   v-if="showReferenceMentionMenu && filteredReferenceMentionOptions.length > 0"
                   class="reference-mention-menu"
                 >
+                  <div class="reference-mention-menu-title">
+                    <span>选择参考素材</span>
+                    <small>{{ filteredReferenceMentionOptions.length }} 个可用</small>
+                  </div>
                   <button
                     v-for="option in filteredReferenceMentionOptions"
                     :key="option.token"
@@ -202,8 +206,25 @@
                     />
                     <div v-else-if="option.reference.mediaType === 'audio'" class="reference-mention-audio-thumb">音</div>
                     <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
-                    <span class="mention-token">{{ option.displayName }}</span>
+                    <span class="mention-main">
+                      <strong>{{ option.displayName }}</strong>
+                      <small>{{ getReferenceKindLabel(option.reference.mediaType) }}</small>
+                    </span>
                     <span class="mention-name">{{ option.reference.name }}</span>
+                    <span class="mention-index">#{{ option.index + 1 }}</span>
+                    <span class="reference-mention-preview" aria-hidden="true">
+                      <video
+                        v-if="option.reference.mediaType === 'video'"
+                        :src="option.reference.previewUrl"
+                        muted
+                        preload="metadata"
+                      />
+                      <div v-else-if="option.reference.mediaType === 'audio'" class="reference-mention-preview-audio">
+                        音频参考
+                      </div>
+                      <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
+                      <em>{{ option.reference.name }}</em>
+                    </span>
                   </button>
                 </div>
                 <div
@@ -227,7 +248,19 @@
                     <div v-else-if="option.reference.mediaType === 'audio'" class="reference-mention-audio-thumb">音</div>
                     <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
                     <span>@{{ option.displayName }}</span>
-                    <small>{{ option.reference.name }}</small>
+                    <span class="reference-mention-preview chip-preview" aria-hidden="true">
+                      <video
+                        v-if="option.reference.mediaType === 'video'"
+                        :src="option.reference.previewUrl"
+                        muted
+                        preload="metadata"
+                      />
+                      <div v-else-if="option.reference.mediaType === 'audio'" class="reference-mention-preview-audio">
+                        音频参考
+                      </div>
+                      <img v-else :src="option.reference.previewUrl" :alt="option.reference.name" />
+                      <em>{{ option.reference.name }}</em>
+                    </span>
                   </button>
                 </div>
               </div>
@@ -246,42 +279,77 @@
               </button>
             </el-form-item>
 
-            <div class="form-row two-columns panel-section params-section">
-              <el-form-item label="时长">
-                <el-select v-model="form.duration" class="full-width">
-                  <el-option
-                    v-for="item in currentModelConfig.durationOptions"
-                    :key="item"
-                    :label="`${item} 秒`"
-                    :value="item"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="清晰度">
-                <el-select v-model="form.resolution" class="full-width">
-                  <el-option
-                    v-for="option in currentModelConfig.resolutionOptions"
-                    :key="option"
-                    :label="option"
-                    :value="option"
-                  />
-                </el-select>
-              </el-form-item>
-            </div>
-
-            <el-form-item class="panel-section ratio-section" label="视频比例">
-              <div class="ratio-grid video-ratio-grid">
-                <button
-                  v-for="ratio in currentAspectRatioOptions"
-                  :key="ratio"
-                  type="button"
-                  class="ratio-option"
-                  :class="{ 'is-active': form.aspectRatio === ratio }"
-                  @click="form.aspectRatio = ratio"
-                >
-                  <span class="ratio-label">{{ ratio }}</span>
-                </button>
-              </div>
+            <el-form-item class="panel-section output-trigger-section" label="输出">
+              <el-popover
+                v-model:visible="showOutputSettingsPopover"
+                trigger="click"
+                placement="right-start"
+                :width="500"
+                popper-class="output-settings-popper"
+              >
+                <template #reference>
+                  <button type="button" class="output-trigger-card">
+                    <span class="output-trigger-icon">
+                      <span></span>
+                    </span>
+                    <span class="output-trigger-copy">
+                      <small>输出</small>
+                      <strong>{{ outputSummary }}</strong>
+                    </span>
+                    <span class="output-trigger-arrow">›</span>
+                  </button>
+                </template>
+                <div class="output-popup-panel">
+                  <h3>输出</h3>
+                  <div class="output-control">
+                    <div class="output-label">视频比例</div>
+                    <div class="output-segment ratio-segment">
+                      <button
+                        v-for="ratio in currentAspectRatioOptions"
+                        :key="ratio"
+                        type="button"
+                        class="output-option ratio-output-option"
+                        :class="{ 'is-active': form.aspectRatio === ratio }"
+                        @click="form.aspectRatio = ratio"
+                      >
+                        <span class="ratio-icon" :class="`ratio-icon-${ratio.replace(':', '-')}`"></span>
+                        <span>{{ ratio }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="output-control">
+                    <div class="output-label">清晰度</div>
+                    <div class="output-segment">
+                      <button
+                        v-for="option in currentModelConfig.resolutionOptions"
+                        :key="option"
+                        type="button"
+                        class="output-option"
+                        :class="{ 'is-active': form.resolution === option }"
+                        @click="form.resolution = option"
+                      >
+                        {{ option }}
+                      </button>
+                    </div>
+                  </div>
+                  <div class="output-control">
+                    <div class="output-label output-label-row">
+                      <span>时长</span>
+                      <strong>{{ form.duration === -1 ? '智能' : `${form.duration}s` }}</strong>
+                    </div>
+                    <el-slider
+                      v-model="form.duration"
+                      class="duration-slider"
+                      :min="durationSliderMin"
+                      :max="durationSliderMax"
+                      :step="1"
+                      :disabled="durationSliderDisabled"
+                      :show-tooltip="false"
+                      @change="snapDurationToAllowed"
+                    />
+                  </div>
+                </div>
+              </el-popover>
             </el-form-item>
 
             <div class="form-row two-columns panel-section motion-section">
@@ -448,11 +516,18 @@
                   <span class="media-meta">{{ formatTime(video.created_at) }}</span>
                   <div class="media-inline-actions">
                     <el-button size="small" @click="openVideoDetail(video)">详情</el-button>
+                    <el-button
+                      v-if="isGeneratedVideo(video)"
+                      size="small"
+                      @click.stop="reuseVideoPromptAndReferences(video as VideoGeneration)"
+                    >
+                      复用提示词
+                    </el-button>
                     <el-button v-if="isAssetVideo(video)" size="small" circle @click.stop="toggleFavorite(video as Asset)">
                       <el-icon><Star /></el-icon>
                     </el-button>
                     <el-button
-                      v-if="isCurrentModelReferenceToVideo && hasVideo(video)"
+                      v-if="supportsRichMediaReferences && hasVideo(video)"
                       size="small"
                       @click.stop="useVideoAsReference(video)"
                     >
@@ -875,6 +950,7 @@ const customImagePreviewUrls = ref<string[]>([])
 const showVideoDetailDialog = ref(false)
 const selectedVideoDetail = ref<Asset | VideoGeneration | null>(null)
 const showModelDrawer = ref(false)
+const showOutputSettingsPopover = ref(false)
 const modelSearchKeyword = ref('')
 const modelProviderFilter = ref('')
 const modelCapabilityFilter = ref('')
@@ -922,6 +998,16 @@ const videoModelDisplayName = (modelId?: string) => {
   return getModelDisplayName(getVideoToolModelConfig(modelId, availableVideoModels.value))
 }
 const isCurrentModelReferenceToVideo = computed(() => form.model.toLowerCase().includes('r2v'))
+const isCurrentModelSeedance20 = computed(() => {
+  const model = form.model.toLowerCase()
+  return (
+    model.includes('seedance-2-0') ||
+    model.includes('seedance-2.0') ||
+    model.includes('seedance2.0') ||
+    model.includes('seedance20')
+  )
+})
+const supportsRichMediaReferences = computed(() => isCurrentModelReferenceToVideo.value || isCurrentModelSeedance20.value)
 const AUDIO_FILE_EXT_RE = /\.(mp3|wav|m4a|aac|ogg|oga|flac|amr)$/i
 const getReferenceKindLabel = (mediaType?: ReferenceSource['mediaType']) => {
   if (mediaType === 'video') return '参考视频'
@@ -937,11 +1023,18 @@ const formatReferenceDisplayName = (reference: ReferenceSource, index: number) =
   `${getReferenceDisplayPrefix(reference.mediaType)}${index + 1}`
 const isAudioFile = (file: File) => file.type.startsWith('audio/') || AUDIO_FILE_EXT_RE.test(file.name)
 const referenceUploadAccept = computed(() =>
-  isCurrentModelReferenceToVideo.value
+  supportsRichMediaReferences.value
     ? 'image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/ogg,audio/flac'
     : 'image/png,image/jpeg,image/webp'
 )
 const currentAspectRatioOptions = computed(() => currentModelConfig.value.aspectRatioOptions)
+const numericDurationOptions = computed(() =>
+  currentModelConfig.value.durationOptions.filter((item) => item > 0).sort((a, b) => a - b)
+)
+const durationSliderMin = computed(() => numericDurationOptions.value[0] || 1)
+const durationSliderMax = computed(() => numericDurationOptions.value[numericDurationOptions.value.length - 1] || durationSliderMin.value)
+const durationSliderDisabled = computed(() => numericDurationOptions.value.length <= 1)
+const outputSummary = computed(() => `${form.aspectRatio} | ${form.resolution} | ${form.duration === -1 ? '智能' : `${form.duration}s`}`)
 const referenceSlots = computed(() => createReferenceSlots(selectedReferences.value, currentModelConfig.value.maxReferenceImages))
 const filledReferenceCount = computed(() => referenceSlots.value.filter(Boolean).length)
 const remainingReferenceSlots = computed(() => Math.max(currentModelConfig.value.maxReferenceImages - filledReferenceCount.value, 0))
@@ -981,13 +1074,14 @@ const referenceMentionOptions = computed(() => {
       const count = (nameCounts.get(normalizedName) || 0) + 1
       nameCounts.set(normalizedName, count)
       const canonicalName = count > 1 ? `${baseName}(${count})` : baseName
+      const displayName = formatReferenceDisplayName(reference, index)
 
       return {
         index,
         reference,
         label: `${getReferenceKindLabel(reference.mediaType)}${index + 1}`,
-        token: `@${canonicalName}`,
-        displayName: formatReferenceDisplayName(reference, index),
+        token: `@${displayName}`,
+        displayName,
         canonicalName
       }
     })
@@ -1007,6 +1101,7 @@ const filteredReferenceMentionOptions = computed(() => {
 const referenceSupportText = computed(() => {
   const max = currentModelConfig.value.maxReferenceImages
   if (max <= 0) return '当前模型不支持参考素材'
+  if (isCurrentModelSeedance20.value) return '当前模型支持 0-9 张参考图、0-3 个参考视频、0-3 段参考音频'
   if (isCurrentModelReferenceToVideo.value) return `当前模型支持 1-${max} 个参考图/视频，可附带音频参考`
   if (max === 1) return '当前模型支持 1 张参考图'
   return `当前模型支持 1-${max} 张参考图`
@@ -1112,6 +1207,16 @@ const resetModelFilters = () => {
   modelSearchKeyword.value = ''
   modelProviderFilter.value = ''
   modelCapabilityFilter.value = ''
+}
+
+const snapDurationToAllowed = (value?: number | number[]) => {
+  const options = numericDurationOptions.value
+  if (options.length === 0) return
+  const rawValue = Array.isArray(value) ? value[0] : value
+  const current = typeof rawValue === 'number' ? rawValue : form.duration
+  form.duration = options.reduce((nearest, option) =>
+    Math.abs(option - current) < Math.abs(nearest - current) ? option : nearest
+  , options[0])
 }
 
 const isValidImageAsset = (asset: Asset) =>
@@ -1317,7 +1422,7 @@ const normalizeModelDependentState = () => {
   const model = currentModelConfig.value
   generationMode.value = resolveAllowedVideoMode(generationMode.value, model)
   ensureReferenceCapacity(model.maxReferenceImages)
-  if (!model.durationOptions.includes(form.duration)) {
+  if (!model.durationOptions.includes(form.duration) || form.duration <= 0) {
     form.duration = model.defaultDuration
   }
   if (!model.resolutionOptions.includes(form.resolution)) {
@@ -1508,11 +1613,6 @@ const insertReferenceMention = (option: ReferenceMentionOption) => {
     nextTextarea.setSelectionRange(nextCursor, nextCursor)
   })
 }
-const getMentionedReferenceOptions = (prompt: string) => {
-  return referenceMentionOptions.value.filter((option) => {
-    return prompt.includes(option.token) || prompt.includes(`@${option.displayName}`)
-  })
-}
 const buildReferenceMapForGeneration = () => {
   return referenceMentionOptions.value.map((option) => ({
     alias: option.token,
@@ -1530,37 +1630,7 @@ const buildReferenceMapForGeneration = () => {
   }))
 }
 const buildPromptForGeneration = () => {
-  const prompt = form.prompt.trim()
-  if (generationMode.value !== 'image') return prompt
-
-  const referenceOptions = referenceMentionOptions.value
-  if (referenceOptions.length === 0) return prompt
-
-  const referenceGuide = referenceOptions
-    .map((option) => {
-      const mediaLabel = option.reference.mediaType === 'video'
-        ? `视频 ${option.index + 1}`
-        : option.reference.mediaType === 'audio'
-          ? `音频 ${option.index + 1}`
-          : `图 ${option.index + 1}`
-      return `${mediaLabel} = ${option.token}（原名：${option.reference.name}，对应第 ${option.index + 1} 个参考素材）`
-    })
-    .join('；')
-  const mentionedGuide = getMentionedReferenceOptions(prompt)
-    .map((option) => {
-      const mediaLabel = option.reference.mediaType === 'video'
-        ? `视频 ${option.index + 1}`
-        : option.reference.mediaType === 'audio'
-          ? `音频 ${option.index + 1}`
-          : `图 ${option.index + 1}`
-      return `${option.token} 请严格使用${mediaLabel}`
-    })
-    .join('；')
-  const instruction = mentionedGuide
-    ? `用户在提示词中点名引用：${mentionedGuide}。`
-    : '用户未在提示词中点名引用某个素材，请按参考素材顺序理解“图 1 / 视频 1”等输入媒体。'
-
-  return `参考素材绑定关系：${referenceGuide}\n${instruction}\n${prompt}`
+  return form.prompt.trim()
 }
 const formatTime = (value?: string) =>
   value
@@ -1831,7 +1901,7 @@ const buildReferenceSource = (
 const useAssetAsReference = (asset: Asset) => {
   changeGenerationMode('image')
   const mediaType = asset.type === 'video' ? 'video' : asset.type === 'audio' ? 'audio' : 'image'
-  if ((mediaType === 'video' || mediaType === 'audio') && !isCurrentModelReferenceToVideo.value) {
+  if ((mediaType === 'video' || mediaType === 'audio') && !supportsRichMediaReferences.value) {
     ElMessage.warning(`当前模型不支持${getReferenceKindLabel(mediaType)}`)
     return
   }
@@ -1864,7 +1934,7 @@ const useGeneratedImageAsReference = (image: ImageGeneration) => {
 
 const reuseImageAsReference = (image: ImageGeneration) => useGeneratedImageAsReference(image)
 const useVideoAsReference = (video: Asset | VideoGeneration) => {
-  if (!isCurrentModelReferenceToVideo.value) {
+  if (!supportsRichMediaReferences.value) {
     ElMessage.warning('当前模型不支持参考视频')
     return
   }
@@ -1877,6 +1947,50 @@ const useVideoAsReference = (video: Asset | VideoGeneration) => {
   }
   assignReferenceToSlot(reference, activeReferenceSlot.value || findNextEmptyReferenceSlot())
   ElMessage.success('已设置为参考视频')
+}
+const reuseVideoPromptAndReferences = (video: VideoGeneration) => {
+  form.prompt = video.prompt?.trim() || ''
+  const max = currentModelConfig.value.maxReferenceImages
+  const referenceItems = resolveVideoReferenceItems(video)
+  const references = referenceItems
+    .map((item, index) => buildReferenceSource(
+      item.alias || item.label || `视频参考 ${index + 1}`,
+      item.url,
+      undefined,
+      'generated',
+      `${video.id}:${item.key}`,
+      item.mediaType || 'image'
+    ))
+    .filter((item): item is ReferenceSource => Boolean(item))
+    .filter((item) => {
+      if (item.mediaType === 'video' || item.mediaType === 'audio') {
+        return supportsRichMediaReferences.value
+      }
+      return true
+    })
+
+  if (references.length > 0 && max > 0) {
+    changeGenerationMode('image')
+    const usableReferences = references.slice(0, max)
+    selectedReferences.value = [
+      ...usableReferences,
+      ...Array.from({ length: Math.max(max - usableReferences.length, 0) }, () => null)
+    ]
+    const nextEmptyIndex = selectedReferences.value.findIndex((item) => !item)
+    activeReferenceSlot.value = nextEmptyIndex >= 0 ? nextEmptyIndex : Math.max(usableReferences.length - 1, 0)
+    scrollReferenceSlotIntoView(activeReferenceSlot.value)
+    if (references.length > max) {
+      ElMessage.warning(`已导入前 ${max} 个参考素材，超出部分未导入`)
+      return
+    }
+    ElMessage.success('已导入该视频的提示词和参考素材')
+    return
+  }
+
+  selectedReferences.value = Array.from({ length: max }, () => null)
+  activeReferenceSlot.value = 0
+  changeGenerationMode('text')
+  ElMessage.success('已导入该视频的提示词')
 }
 const selectReferenceAsset = (asset: Asset) => {
   useAssetAsReference(asset)
@@ -1915,7 +2029,7 @@ const handleReferenceFileChange = async (event: Event) => {
   try {
     const isVideoFile = file.type.startsWith('video/')
     const isAudioReferenceFile = isAudioFile(file)
-    if ((isVideoFile || isAudioReferenceFile) && !isCurrentModelReferenceToVideo.value) {
+    if ((isVideoFile || isAudioReferenceFile) && !supportsRichMediaReferences.value) {
       ElMessage.warning(`当前模型不支持上传${isAudioReferenceFile ? '音频参考' : '参考视频'}`)
       return
     }
@@ -2009,19 +2123,36 @@ const handleGenerate = async () => {
   const filledReferences = selectedReferences.value.filter((reference): reference is ReferenceSource => Boolean(reference))
   const hasVisualReference = filledReferences.some((reference) => reference.mediaType !== 'audio')
   const hasAudioReference = filledReferences.some((reference) => reference.mediaType === 'audio')
+  const imageReferenceCount = filledReferences.filter((reference) => !reference.mediaType || reference.mediaType === 'image').length
+  const videoReferenceCount = filledReferences.filter((reference) => reference.mediaType === 'video').length
+  const audioReferenceCount = filledReferences.filter((reference) => reference.mediaType === 'audio').length
 
   if (generationMode.value === 'image' && !hasVisualReference) {
     ElMessage.warning(hasAudioReference ? '音频参考需要搭配至少一张参考图或参考视频' : '请至少选择一张参考图或参考视频')
     return
   }
-  if (hasAudioReference && !isCurrentModelReferenceToVideo.value) {
+  if (hasAudioReference && !supportsRichMediaReferences.value) {
     ElMessage.warning('当前模型不支持音频参考')
     return
+  }
+  if (isCurrentModelSeedance20.value) {
+    if (imageReferenceCount > 9) {
+      ElMessage.warning('seedance2.0 最多支持 9 张参考图')
+      return
+    }
+    if (videoReferenceCount > 3) {
+      ElMessage.warning('seedance2.0 最多支持 3 个参考视频')
+      return
+    }
+    if (audioReferenceCount > 3) {
+      ElMessage.warning('seedance2.0 最多支持 3 段参考音频')
+      return
+    }
   }
 
   const generationPrompt = buildPromptForGeneration()
   if (generationPrompt.length > GENERATION_PROMPT_MAX_LENGTH) {
-    ElMessage.warning(`提示词加参考素材说明后超过 ${GENERATION_PROMPT_MAX_LENGTH} 字，请缩短提示词或减少参考素材`)
+    ElMessage.warning(`提示词超过 ${GENERATION_PROMPT_MAX_LENGTH} 字，请缩短后再提交`)
     return
   }
 
@@ -2156,10 +2287,54 @@ onBeforeUnmount(() => {
   padding-left: 0;
 }
 
+.content-wrapper {
+  width: 100%;
+  max-width: none;
+  padding-right: 8px;
+  padding-left: 0;
+}
+
 .tool-layout {
   display: grid;
-  grid-template-columns: 380px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 12px;
+  width: calc(100% + 58px);
+  margin-left: -58px;
+}
+
+.tool-form-card {
+  position: sticky;
+  top: 70px;
+  align-self: start;
+  max-height: calc(100vh - 82px);
+  overflow: hidden;
+}
+
+.tool-form-card :deep(.el-card__body) {
+  max-height: calc(100vh - 82px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #8cc5ff #f6fbff;
+}
+
+.tool-form-card :deep(.el-card__body::-webkit-scrollbar) {
+  width: 8px;
+}
+
+.tool-form-card :deep(.el-card__body::-webkit-scrollbar-track) {
+  border-radius: 999px;
+  background: #f6fbff;
+}
+
+.tool-form-card :deep(.el-card__body::-webkit-scrollbar-thumb) {
+  border: 2px solid #f6fbff;
+  border-radius: 999px;
+  background: #8cc5ff;
+}
+
+.tool-form-card :deep(.el-card__body::-webkit-scrollbar-thumb:hover) {
+  background: #409eff;
 }
 
 .creator-panel-title {
@@ -2298,6 +2473,263 @@ onBeforeUnmount(() => {
   align-items: start;
 }
 
+.output-section {
+  display: block;
+}
+
+.output-trigger-section :deep(.el-form-item__content) {
+  display: block;
+}
+
+.output-trigger-card {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: #fff;
+  padding: 9px 10px;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.output-trigger-card:hover {
+  border-color: rgba(64, 158, 255, 0.45);
+  box-shadow: 0 8px 20px rgba(64, 158, 255, 0.12);
+  transform: translateY(-1px);
+}
+
+.output-trigger-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #f3f8ff;
+  color: #2563eb;
+}
+
+.output-trigger-icon span,
+.output-trigger-icon::before,
+.output-trigger-icon::after {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.output-trigger-icon {
+  gap: 4px;
+}
+
+.output-trigger-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.output-trigger-copy small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.output-trigger-copy strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.output-trigger-arrow {
+  color: var(--text-secondary);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.output-section :deep(.el-form-item__content) {
+  display: grid;
+  gap: 12px;
+}
+
+.output-popup-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.output-popup-panel h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 16px;
+}
+
+.output-control {
+  display: grid;
+  gap: 7px;
+}
+
+.output-label,
+.output-label-row {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.output-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.output-label-row strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.output-segment {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #eef5ff;
+}
+
+.ratio-segment {
+  grid-auto-columns: minmax(46px, 1fr);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #8cc5ff #f6fbff;
+}
+
+.ratio-segment::-webkit-scrollbar {
+  height: 6px;
+}
+
+.ratio-segment::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: #f6fbff;
+}
+
+.ratio-segment::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #8cc5ff;
+}
+
+.output-option {
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #526171;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    color 0.2s ease;
+}
+
+.output-option.is-active {
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 6px 16px rgba(64, 158, 255, 0.18);
+}
+
+.ratio-output-option {
+  display: grid;
+  place-items: center;
+  gap: 3px;
+  height: 52px;
+}
+
+.ratio-icon {
+  display: block;
+  width: 18px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+}
+
+.ratio-icon-adaptive {
+  width: 18px;
+  height: 18px;
+  border-style: dashed;
+}
+
+.ratio-icon-16-9,
+.ratio-icon-21-9 {
+  width: 22px;
+  height: 12px;
+}
+
+.ratio-icon-4-3 {
+  width: 18px;
+  height: 14px;
+}
+
+.ratio-icon-1-1 {
+  width: 16px;
+  height: 16px;
+}
+
+.ratio-icon-3-4,
+.ratio-icon-9-16 {
+  width: 12px;
+  height: 20px;
+}
+
+.duration-slider {
+  padding: 0 7px 2px;
+}
+
+.duration-slider :deep(.el-slider__runway) {
+  height: 38px;
+  margin: 0;
+  border-radius: 10px;
+  background: #eef5ff;
+}
+
+.duration-slider :deep(.el-slider__bar) {
+  height: 38px;
+  border-radius: 10px;
+  background: #d9ecff;
+}
+
+.duration-slider :deep(.el-slider__button-wrapper) {
+  top: -1px;
+  width: 16px;
+  height: 40px;
+}
+
+.duration-slider :deep(.el-slider__button) {
+  width: 4px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: #409eff;
+  box-shadow: 0 0 0 3px #fff;
+}
+
+:global(.output-settings-popper) {
+  border: 1px solid #dbeafe !important;
+  border-radius: 14px !important;
+  padding: 16px !important;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16) !important;
+}
+
 .compact-reference-panel {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 16px;
@@ -2328,11 +2760,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
+  overflow: hidden;
 }
 
 .reference-slot-carousel.has-scroll-controls .reference-slot-row {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
 }
 
 .reference-scroll-btn {
@@ -2362,7 +2799,9 @@ onBeforeUnmount(() => {
 .reference-slot-row {
   align-items: stretch;
   gap: 3px;
+  flex: 1 1 0;
   flex-wrap: nowrap;
+  width: 0;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -2508,24 +2947,41 @@ onBeforeUnmount(() => {
 .prompt-reference-editor {
   position: relative;
   width: 100%;
+  overflow: visible;
 }
 
 .reference-mention-menu {
-  z-index: 20;
+  position: relative;
+  z-index: 60;
   display: grid;
-  gap: 6px;
+  gap: 7px;
   margin-top: 8px;
   padding: 8px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 14px;
+  border: 1px solid #99f6e4;
+  border-radius: 12px;
   background: #fff;
-  box-shadow: var(--el-box-shadow-light);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
+}
+
+.reference-mention-menu-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.reference-mention-menu-title small {
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 
 .reference-mention-option,
 .reference-mention-chip {
-  border: 1px solid var(--el-border-color-lighter);
-  background: #fff;
+  position: relative;
+  border: 1px solid #ccfbf1;
+  background: #f8fffd;
   cursor: pointer;
   transition:
     border-color 0.2s ease,
@@ -2535,19 +2991,19 @@ onBeforeUnmount(() => {
 
 .reference-mention-option {
   display: grid;
-  grid-template-columns: 34px 70px 1fr;
+  grid-template-columns: 34px 68px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   width: 100%;
   padding: 6px 8px;
-  border-radius: 12px;
+  border-radius: 9px;
   text-align: left;
 }
 
 .reference-mention-option:hover,
 .reference-mention-chip:hover {
-  border-color: var(--el-color-primary);
-  box-shadow: 0 8px 20px rgba(64, 158, 255, 0.14);
+  border-color: #2dd4bf;
+  box-shadow: 0 8px 20px rgba(13, 148, 136, 0.14);
   transform: translateY(-1px);
 }
 
@@ -2563,9 +3019,20 @@ onBeforeUnmount(() => {
   object-fit: cover;
 }
 
-.mention-token {
-  color: var(--el-color-primary);
+.mention-main {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mention-main strong {
+  color: #0f766e;
   font-weight: 700;
+}
+
+.mention-main small {
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 .mention-name {
@@ -2576,12 +3043,70 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.mention-index {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #eef2f7;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.reference-mention-preview {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: -8px;
+  z-index: 90;
+  display: none;
+  width: 156px;
+  padding: 6px;
+  border: 1px solid #99f6e4;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.2);
+}
+
+.reference-mention-preview img,
+.reference-mention-preview video,
+.reference-mention-preview-audio {
+  width: 100%;
+  height: 108px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #f1f5f9;
+}
+
+.reference-mention-preview-audio {
+  display: grid;
+  place-items: center;
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.reference-mention-preview em {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-mention-option:hover .reference-mention-preview,
+.reference-mention-chip:hover .reference-mention-preview {
+  display: block;
+}
+
 .reference-mention-hint {
   display: flex;
   align-items: center;
   gap: 5px;
   flex-wrap: nowrap;
   margin-top: 8px;
+  min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
@@ -2597,10 +3122,14 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
-  max-width: 118px;
+  max-width: 110px;
   padding: 3px 7px 3px 3px;
-  border-radius: 12px;
-  color: var(--text-primary);
+  border-color: #2dd4bf;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .reference-mention-chip img,
@@ -2611,16 +3140,10 @@ onBeforeUnmount(() => {
   border-radius: 7px;
 }
 
-.reference-mention-chip small {
-  grid-column: 1 / -1;
-  display: block;
-  max-width: 100px;
-  margin-top: -2px;
-  padding-left: 1px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.reference-mention-chip .chip-preview {
+  left: 0;
+  top: auto;
+  bottom: calc(100% + 8px);
 }
 
 .form-row.two-columns {

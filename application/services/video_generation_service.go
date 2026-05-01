@@ -115,6 +115,7 @@ type GenerateVideoRequest struct {
 
 	// 澶氬浘妯″紡
 	ReferenceImageURLs []string `json:"reference_image_urls"`
+	ReferenceVideoURLs []string `json:"reference_video_urls"`
 	ReferenceVoiceURLs []string `json:"reference_voice_urls"`
 	ReferenceMap       any      `json:"reference_map"`
 
@@ -210,6 +211,7 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 	}
 	buildStoredReferenceURLs := func() []string {
 		referenceURLs := append([]string{}, request.ReferenceImageURLs...)
+		referenceURLs = append(referenceURLs, request.ReferenceVideoURLs...)
 		referenceURLs = append(referenceURLs, request.ReferenceVoiceURLs...)
 		return referenceURLs
 	}
@@ -257,7 +259,7 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 			videoGen.LastFrameURL = request.LastFrameURL
 			mode := "first_last"
 			videoGen.ReferenceMode = &mode
-		} else if len(request.ReferenceImageURLs) > 0 || len(request.ReferenceVoiceURLs) > 0 {
+		} else if len(request.ReferenceImageURLs) > 0 || len(request.ReferenceVideoURLs) > 0 || len(request.ReferenceVoiceURLs) > 0 {
 			referenceImagesJSON, err := json.Marshal(buildStoredReferenceURLs())
 			if err == nil {
 				referenceImagesStr := string(referenceImagesJSON)
@@ -410,6 +412,7 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 				var imageURLs []string
 				if err := json.Unmarshal([]byte(*videoGen.ReferenceImageURLs), &imageURLs); err == nil {
 					var base64Images []string
+					var referenceVideos []string
 					var referenceVoices []string
 					for _, imgURL := range imageURLs {
 						if isAudioReferenceURL(imgURL) {
@@ -417,7 +420,7 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 							continue
 						}
 						if isVideoReferenceURL(imgURL) {
-							base64Images = append(base64Images, s.prepareVideoReferenceURL(imgURL))
+							referenceVideos = append(referenceVideos, s.prepareVideoReferenceURL(imgURL))
 							continue
 						}
 						base64Img, err := s.convertImageToBase64(imgURL)
@@ -430,6 +433,9 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 					}
 					if len(base64Images) > 0 {
 						opts = append(opts, video.WithReferenceImages(base64Images))
+					}
+					if len(referenceVideos) > 0 {
+						opts = append(opts, video.WithReferenceVideos(referenceVideos))
 					}
 					if len(referenceVoices) > 0 {
 						opts = append(opts, video.WithReferenceVoices(referenceVoices))
@@ -1095,11 +1101,17 @@ func (s *VideoGenerationService) prepareVideoReferenceURL(rawURL string) string 
 	if s.localStorage == nil {
 		return rawURL
 	}
+	normalized := strings.ToLower(strings.TrimSpace(rawURL))
+	if strings.HasPrefix(normalized, "http://") ||
+		strings.HasPrefix(normalized, "https://") ||
+		strings.HasPrefix(normalized, "data:") {
+		return rawURL
+	}
 	relativePath := staticRelativePath(rawURL)
 	if relativePath == "" {
 		return rawURL
 	}
-	return "file://" + s.localStorage.GetAbsolutePath(relativePath)
+	return s.localStorage.GetURL(relativePath)
 }
 
 func staticRelativePath(rawURL string) string {

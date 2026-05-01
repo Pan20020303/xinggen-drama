@@ -65,6 +65,7 @@ export interface GenerateVideoRequest {
   first_frame_url?: string  // 首帧图片URL
   last_frame_url?: string   // 尾帧图片URL
   reference_image_urls?: string[]  // 多图参考模式
+  reference_video_urls?: string[]  // Seedance 2.0 参考视频
   reference_voice_urls?: string[]  // R2V 音频参考
   reference_map?: Array<{
     alias: string

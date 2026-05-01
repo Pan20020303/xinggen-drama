@@ -41,6 +41,7 @@ export interface VideoReferencePayload {
   image_url?: string
   image_local_path?: string
   reference_image_urls?: string[]
+  reference_video_urls?: string[]
   reference_voice_urls?: string[]
 }
 
@@ -114,15 +115,45 @@ export const VIDEO_TOOL_MODELS: VideoToolModelConfig[] = [
 
 export const inferVideoToolModelConfig = (
   modelId: string,
-  provider?: string
+  provider?: string,
+  displayName?: string
 ): VideoToolModelConfig => {
+  const normalizedModel = (modelId || '').trim().toLowerCase()
+  const normalizedDisplayName = (displayName || '').trim().toLowerCase()
+  const normalizedModelIdentity = normalizedDisplayName || normalizedModel
+  const normalizedProvider = (provider || '').trim().toLowerCase()
+
+  if (
+    normalizedModelIdentity.includes('seedance-2-0') ||
+    normalizedModelIdentity.includes('seedance-2.0') ||
+    normalizedModelIdentity.includes('seedance2.0') ||
+    normalizedModelIdentity.includes('seedance20')
+  ) {
+    const isFast = normalizedModelIdentity.includes('fast')
+    return {
+      id: modelId,
+      label: modelId,
+      provider: normalizedProvider || 'doubao',
+      supportsText: true,
+      supportsImageReference: true,
+      supportsAudioToggle: true,
+      supportsWatermarkToggle: true,
+      maxReferenceImages: 15,
+      durationOptions: [-1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      resolutionOptions: isFast ? ['480p', '720p'] : ['480p', '720p', '1080p'],
+      aspectRatioOptions: ['adaptive', '16:9', '4:3', '1:1', '3:4', '9:16', '21:9'],
+      defaultDuration: 5,
+      defaultResolution: '720p',
+      defaultAspectRatio: 'adaptive',
+      defaultGenerateAudio: true,
+      defaultWatermark: false
+    }
+  }
+
   const matched = VIDEO_TOOL_MODELS.find((item) => item.id === modelId)
   if (matched) {
     return matched
   }
-
-  const normalizedModel = (modelId || '').trim().toLowerCase()
-  const normalizedProvider = (provider || '').trim().toLowerCase()
 
   if (normalizedModel.includes('lite-t2v')) {
     return {
@@ -369,7 +400,7 @@ export const resolveVideoToolModels = (platformConfigs?: VideoToolPlatformConfig
   const dynamicModels = (platformConfigs || [])
     .filter((cfg) => cfg.service_type === 'video' && cfg.is_active && Array.isArray(cfg.model))
     .flatMap((cfg) => (cfg.model || []).map((modelId) => ({
-      ...inferVideoToolModelConfig(modelId, cfg.provider),
+      ...inferVideoToolModelConfig(modelId, cfg.provider, cfg.name),
       label: cfg.name?.trim() || modelId
     })))
 
@@ -463,15 +494,17 @@ export const buildVideoReferencePayload = (
     .filter((item): item is VideoReferenceSource => !!item && !!item.url)
     .slice(0, maxReferenceImages)
 
-  const visualReferences = validReferences.filter((reference) => reference.mediaType !== 'audio')
+  const imageReferences = validReferences.filter((reference) => !reference.mediaType || reference.mediaType === 'image')
+  const videoReferences = validReferences.filter((reference) => reference.mediaType === 'video')
+  const visualReferences = [...imageReferences, ...videoReferences]
   const audioReferences = validReferences.filter((reference) => reference.mediaType === 'audio')
 
   if (visualReferences.length === 0) {
     return { reference_mode: 'none' }
   }
 
-  if (visualReferences.length === 1 && audioReferences.length === 0) {
-    const [reference] = visualReferences
+  if (imageReferences.length === 1 && videoReferences.length === 0 && audioReferences.length === 0) {
+    const [reference] = imageReferences
     return {
       reference_mode: 'single',
       image_url: reference.url,
@@ -480,11 +513,16 @@ export const buildVideoReferencePayload = (
   }
 
   const payload: VideoReferencePayload = {
-    reference_mode: 'multiple',
-    reference_image_urls: visualReferences.map((reference) => reference.localPath || reference.url)
+    reference_mode: 'multiple'
+  }
+  if (imageReferences.length > 0) {
+    payload.reference_image_urls = imageReferences.map((reference) => reference.localPath || reference.url)
+  }
+  if (videoReferences.length > 0) {
+    payload.reference_video_urls = videoReferences.map((reference) => reference.url)
   }
   if (audioReferences.length > 0) {
-    payload.reference_voice_urls = audioReferences.map((reference) => reference.localPath || reference.url)
+    payload.reference_voice_urls = audioReferences.map((reference) => reference.url)
   }
   return payload
 }
