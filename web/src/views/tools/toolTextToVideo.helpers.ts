@@ -221,8 +221,13 @@ export const inferVideoToolModelConfig = (
   if (
     normalizedProvider === 'aliyun' ||
     normalizedProvider === 'dashscope' ||
+    normalizedProvider === 'happyhorse' ||
+    normalizedModel.startsWith('happyhorse') ||
     normalizedModel.startsWith('wan')
   ) {
+    const isHappyHorse =
+      normalizedProvider === 'happyhorse' ||
+      normalizedModel.includes('happyhorse')
     const isImageToVideo = normalizedModel.includes('i2v')
     const isReferenceToVideo = normalizedModel.includes('r2v')
     const isTextToVideo = normalizedModel.includes('t2v')
@@ -232,9 +237,11 @@ export const inferVideoToolModelConfig = (
       normalizedModel.includes('wanx2.7') ||
       normalizedModel.includes('wanx-2.7') ||
       normalizedModel.includes('2.7')
-    const maxReferences = isReferenceToVideo ? 5 : isImageToVideo ? 2 : 0
+    const maxReferences = isHappyHorse ? 9 : isReferenceToVideo ? 5 : isImageToVideo ? 2 : 0
     const durationOptions = isWan27
       ? createNumberRange(1, 15)
+      : isHappyHorse
+        ? createNumberRange(3, 15)
       : isReferenceToVideo
         ? [2, 3, 4, 5, 6, 7, 8, 9, 10]
         : [5, 10]
@@ -245,8 +252,8 @@ export const inferVideoToolModelConfig = (
       id: modelId,
       label: modelId,
       provider: normalizedProvider || 'aliyun',
-      supportsText: !isImageToVideo || isTextToVideo || isReferenceToVideo,
-      supportsImageReference: isImageToVideo || isReferenceToVideo,
+      supportsText: isHappyHorse ? false : !isImageToVideo || isTextToVideo || isReferenceToVideo,
+      supportsImageReference: isHappyHorse ? true : isImageToVideo || isReferenceToVideo,
       supportsAudioToggle: false,
       supportsWatermarkToggle: true,
       maxReferenceImages: maxReferences,
@@ -257,7 +264,7 @@ export const inferVideoToolModelConfig = (
       defaultResolution: '1080p',
       defaultAspectRatio: '16:9',
       defaultGenerateAudio: false,
-      defaultWatermark: true
+      defaultWatermark: false
     }
   }
 

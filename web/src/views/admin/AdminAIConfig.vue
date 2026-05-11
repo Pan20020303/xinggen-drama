@@ -280,7 +280,13 @@ interface PendingTsImport {
 
 const pendingTsImport = ref<PendingTsImport | null>(null)
 
-const providerOptions = ['openai', 'aliyun', 'dashscope', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
+const providerOptions = ['openai', 'aliyun', 'dashscope', 'happyhorse', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
+
+const normalizeImportedProvider = (provider: string) => {
+  const normalized = provider.trim().toLowerCase()
+  if (normalized === 'happyhorse') return 'aliyun'
+  return normalized
+}
 
 const suggestedModels = computed(() => {
   if (activeTab.value === 'image') return ['gpt-image-1', 'doubao-vision', 'gemini-2.0-flash-exp']
@@ -553,7 +559,8 @@ const applyImportedTsModel = (vendor: ImportedVendorConfig, model: ImportedVendo
 
   form.service_type = nextType
   form.name = model.name?.trim() || modelName
-  form.provider = vendor.id?.trim() || vendor.name?.trim() || form.provider
+  const importedProvider = vendor.id?.trim() || vendor.name?.trim() || form.provider
+  form.provider = normalizeImportedProvider(importedProvider)
   form.base_url = getVendorBaseUrl(vendor) || form.base_url
   form.model = [modelName]
   form.settings = buildTsImportSettings(vendor, model, source, fileName)

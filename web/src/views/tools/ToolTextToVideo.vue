@@ -374,14 +374,11 @@
             </div>
 
             <div
-              v-if="currentModelConfig.supportsAudioToggle || currentModelConfig.supportsWatermarkToggle"
+              v-if="currentModelConfig.supportsAudioToggle"
               class="form-row two-columns"
             >
               <el-form-item v-if="currentModelConfig.supportsAudioToggle" label="同步音频">
                 <el-switch v-model="form.generateAudio" />
-              </el-form-item>
-              <el-form-item v-if="currentModelConfig.supportsWatermarkToggle" label="官方水印">
-                <el-switch v-model="form.watermark" />
               </el-form-item>
             </div>
 
@@ -2298,8 +2295,8 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: 360px minmax(0, 1fr);
   gap: 12px;
-  width: calc(100% + 58px);
-  margin-left: -58px;
+  width: 100%;
+  margin-left: 0;
 }
 
 .tool-form-card {
