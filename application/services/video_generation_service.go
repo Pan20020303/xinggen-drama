@@ -913,7 +913,7 @@ func (s *VideoGenerationService) getVideoClient(userID uint, provider string, mo
 		endpoint = "/video/generations"
 		queryEndpoint = "/video/task/{taskId}"
 		return video.NewChatfireClient(baseURL, apiKey, model, endpoint, queryEndpoint), nil
-	case "aliyun", "dashscope":
+	case "aliyun", "dashscope", "happyhorse":
 		return video.NewAliyunWanxClient(baseURL, apiKey, model, config.Endpoint, config.QueryEndpoint), nil
 	case "doubao", "volcengine", "volces":
 		endpoint = "/contents/generations/tasks"

@@ -99,7 +99,7 @@ func (s *AIService) CreateConfig(req *CreateAIConfigRequest, userIDs ...uint) (*
 					queryEndpoint = "/videos/{taskId}"
 				}
 			}
-		case "aliyun", "dashscope":
+		case "aliyun", "dashscope", "happyhorse":
 			if req.ServiceType == "video" {
 				endpoint = "/services/aigc/video-generation/video-synthesis"
 				if queryEndpoint == "" {
@@ -314,7 +314,7 @@ func (s *AIService) UpdatePlatformConfig(configID uint, req *UpdateAIConfigReque
 				updates["endpoint"] = "/videos"
 				updates["query_endpoint"] = "/videos/{taskId}"
 			}
-		case "aliyun", "dashscope":
+		case "aliyun", "dashscope", "happyhorse":
 			if serviceType == "video" {
 				updates["endpoint"] = "/services/aigc/video-generation/video-synthesis"
 				updates["query_endpoint"] = "/tasks/{task_id}"
