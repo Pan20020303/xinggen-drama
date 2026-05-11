@@ -73,6 +73,7 @@ services:
       # 例如：- ./data:/app/data （需要 chmod 777 ./data）
     environment:
       - TZ=Asia/Shanghai
+      - STORAGE_BASE_URL=${STORAGE_BASE_URL:-}
       - SQLITE_MIGRATION_SOURCE=/app/data/drama_generator.db
       - SQLITE_MIGRATION_MARKER=/app/data/.sqlite_to_mysql_done
       - MQ_ENABLED=true

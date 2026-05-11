@@ -86,6 +86,7 @@ func LoadConfig() (*Config, error) {
 
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	viper.AutomaticEnv()
+	bindEnvOverrides()
 
 	if err := viper.ReadInConfig(); err != nil {
 		return nil, fmt.Errorf("failed to read config: %w", err)
@@ -97,6 +98,35 @@ func LoadConfig() (*Config, error) {
 	}
 
 	return &config, nil
+}
+
+func bindEnvOverrides() {
+	keys := []string{
+		"app.debug",
+		"app.language",
+		"server.port",
+		"server.host",
+		"storage.type",
+		"storage.local_path",
+		"storage.base_url",
+		"database.type",
+		"database.host",
+		"database.port",
+		"database.user",
+		"database.password",
+		"database.database",
+		"database.path",
+		"mq.enabled",
+		"mq.url",
+		"mq.queue_prefix",
+		"mq.consumer_enabled",
+		"mq.consumer_concurrency",
+		"mq.prefetch_count",
+	}
+
+	for _, key := range keys {
+		_ = viper.BindEnv(key)
+	}
 }
 
 func (c *DatabaseConfig) DSN() string {
