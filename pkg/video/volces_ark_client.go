@@ -32,6 +32,14 @@ func isSeedance15ProModel(model string) bool {
 		strings.Contains(m, "seedance15pro")
 }
 
+func isSeedance20Model(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return strings.Contains(m, "seedance-2-0") ||
+		strings.Contains(m, "seedance-2.0") ||
+		strings.Contains(m, "seedance2.0") ||
+		strings.Contains(m, "seedance20")
+}
+
 func normalizeSeedance15ProModel(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if m == "doubao-seedance-1-5-pro" || m == "seedance-1-5-pro" || m == "seedance-1.5-pro" {
@@ -44,6 +52,8 @@ type VolcesArkContent struct {
 	Type     string                 `json:"type"`
 	Text     string                 `json:"text,omitempty"`
 	ImageURL map[string]interface{} `json:"image_url,omitempty"`
+	VideoURL map[string]interface{} `json:"video_url,omitempty"`
+	AudioURL map[string]interface{} `json:"audio_url,omitempty"`
 	Role     string                 `json:"role,omitempty"`
 }
 
@@ -51,7 +61,12 @@ type VolcesArkRequest struct {
 	Model         string             `json:"model"`
 	TaskType      string             `json:"task_type,omitempty"`
 	Content       []VolcesArkContent `json:"content"`
-	GenerateAudio bool               `json:"generate_audio,omitempty"`
+	Resolution    string             `json:"resolution,omitempty"`
+	Ratio         string             `json:"ratio,omitempty"`
+	Duration      int                `json:"duration,omitempty"`
+	Seed          int64              `json:"seed,omitempty"`
+	Watermark     *bool              `json:"watermark,omitempty"`
+	GenerateAudio *bool              `json:"generate_audio,omitempty"`
 }
 
 type VolcesArkResponse struct {
@@ -193,20 +208,32 @@ func (c *VolcesArkClient) GenerateVideo(imageURL, prompt string, opts ...VideoOp
 	}
 	model = normalizeSeedance15ProModel(model)
 	modelLower := strings.ToLower(model)
+	isSeedance20 := isSeedance20Model(modelLower)
+	isSeedance15 := isSeedance15ProModel(modelLower)
 
 	// Seedance 1.5 Pro 文档约束：多图参考模式需 1-4 张参考图
-	if isSeedance15ProModel(modelLower) && len(options.ReferenceImageURLs) > 4 {
+	if isSeedance15 && len(options.ReferenceImageURLs) > 4 {
 		return nil, fmt.Errorf("seedance-1-5-pro supports 1-4 reference images, got %d", len(options.ReferenceImageURLs))
 	}
+	if isSeedance20 {
+		if len(options.ReferenceImageURLs) > 9 {
+			return nil, fmt.Errorf("seedance-2.0 supports 0-9 reference images, got %d", len(options.ReferenceImageURLs))
+		}
+		if len(options.ReferenceVideoURLs) > 3 {
+			return nil, fmt.Errorf("seedance-2.0 supports 0-3 reference videos, got %d", len(options.ReferenceVideoURLs))
+		}
+		if len(options.ReferenceVoiceURLs) > 3 {
+			return nil, fmt.Errorf("seedance-2.0 supports 0-3 reference audios, got %d", len(options.ReferenceVoiceURLs))
+		}
+		if len(options.ReferenceVoiceURLs) > 0 && len(options.ReferenceImageURLs) == 0 && len(options.ReferenceVideoURLs) == 0 {
+			return nil, fmt.Errorf("seedance-2.0 audio references require at least one reference image or video")
+		}
+	} else if len(options.ReferenceVideoURLs) > 0 || len(options.ReferenceVoiceURLs) > 0 {
+		return nil, fmt.Errorf("%s does not support reference videos or reference audios", model)
+	}
 
-	// 构建prompt文本（包含duration和ratio参数）
+	// 构建 prompt 文本。新接口参数使用 request body 强校验字段传递。
 	promptText := prompt
-	if options.AspectRatio != "" {
-		promptText += fmt.Sprintf("  --ratio %s", options.AspectRatio)
-	}
-	if options.Duration > 0 {
-		promptText += fmt.Sprintf("  --dur %d", options.Duration)
-	}
 
 	content := []VolcesArkContent{
 		{
@@ -217,19 +244,32 @@ func (c *VolcesArkClient) GenerateVideo(imageURL, prompt string, opts ...VideoOp
 
 	// 处理不同的图片模式
 	// 1. 多图模式
-	if len(options.ReferenceImageURLs) > 0 {
+	if len(options.ReferenceImageURLs) > 0 || len(options.ReferenceVideoURLs) > 0 || len(options.ReferenceVoiceURLs) > 0 {
 		for _, refURL := range options.ReferenceImageURLs {
-			item := VolcesArkContent{
+			content = append(content, VolcesArkContent{
 				Type: "image_url",
 				ImageURL: map[string]interface{}{
 					"url": refURL,
 				},
 				Role: "reference_image",
-			}
+			})
+		}
+		for _, refURL := range options.ReferenceVideoURLs {
 			content = append(content, VolcesArkContent{
-				Type:     item.Type,
-				ImageURL: item.ImageURL,
-				Role:     item.Role,
+				Type: "video_url",
+				VideoURL: map[string]interface{}{
+					"url": refURL,
+				},
+				Role: "reference_video",
+			})
+		}
+		for _, refURL := range options.ReferenceVoiceURLs {
+			content = append(content, VolcesArkContent{
+				Type: "audio_url",
+				AudioURL: map[string]interface{}{
+					"url": refURL,
+				},
+				Role: "reference_audio",
 			})
 		}
 	} else if options.FirstFrameURL != "" && options.LastFrameURL != "" {
@@ -268,10 +308,12 @@ func (c *VolcesArkClient) GenerateVideo(imageURL, prompt string, opts ...VideoOp
 		})
 	}
 
-	// 只有 seedance-1-5-pro 模型支持 generate_audio 参数
-	generateAudio := false
-	if isSeedance15ProModel(modelLower) {
-		generateAudio = true
+	var generateAudio *bool
+	if options.GenerateAudio != nil {
+		generateAudio = options.GenerateAudio
+	} else if isSeedance15 || isSeedance20 {
+		defaultGenerateAudio := true
+		generateAudio = &defaultGenerateAudio
 	}
 
 	reqBody := VolcesArkRequest{
@@ -279,7 +321,22 @@ func (c *VolcesArkClient) GenerateVideo(imageURL, prompt string, opts ...VideoOp
 		Content:       content,
 		GenerateAudio: generateAudio,
 	}
-	if isSeedance15ProModel(modelLower) {
+	if options.Resolution != "" {
+		reqBody.Resolution = options.Resolution
+	}
+	if options.AspectRatio != "" {
+		reqBody.Ratio = options.AspectRatio
+	}
+	if options.Duration != 0 {
+		reqBody.Duration = options.Duration
+	}
+	if options.Seed != 0 {
+		reqBody.Seed = options.Seed
+	}
+	if options.Watermark != nil {
+		reqBody.Watermark = options.Watermark
+	}
+	if isSeedance15 {
 		// 对 seedance-1.5-pro 显式声明任务类型，避免网关按内容误判为 r2v。
 		if len(content) > 1 {
 			reqBody.TaskType = "i2v"

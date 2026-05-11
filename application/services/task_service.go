@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/drama-generator/backend/domain/models"
@@ -11,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+const maxStoredTaskResultBytes = 8 * 1024 * 1024
 
 type TaskService struct {
 	db  *gorm.DB
@@ -98,7 +101,7 @@ func (s *TaskService) UpdateTaskError(taskID string, err error) error {
 
 // UpdateTaskResult 更新任务结果
 func (s *TaskService) UpdateTaskResult(taskID string, result interface{}) error {
-	resultJSON, err := json.Marshal(result)
+	resultJSON, err := marshalTaskResult(result)
 	if err != nil {
 		return fmt.Errorf("failed to marshal result: %w", err)
 	}
@@ -117,7 +120,7 @@ func (s *TaskService) UpdateTaskResult(taskID string, result interface{}) error 
 
 // UpdateTaskProgressResult updates an in-flight task with progress and partial result payload.
 func (s *TaskService) UpdateTaskProgressResult(taskID, status string, progress int, message string, result interface{}) error {
-	resultJSON, err := json.Marshal(result)
+	resultJSON, err := marshalTaskResult(result)
 	if err != nil {
 		return fmt.Errorf("failed to marshal progress result: %w", err)
 	}
@@ -141,6 +144,33 @@ func (s *TaskService) UpdateTaskProgressResult(taskID, status string, progress i
 }
 
 // GetTask 获取任务信息
+func marshalTaskResult(result interface{}) ([]byte, error) {
+	resultJSON, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	if len(resultJSON) <= maxStoredTaskResultBytes {
+		return resultJSON, nil
+	}
+
+	summary := map[string]interface{}{
+		"result_omitted": true,
+		"reason":         "task result exceeded storage size limit",
+		"original_bytes": len(resultJSON),
+	}
+	resultValue := reflect.ValueOf(result)
+	if resultValue.Kind() == reflect.Map && resultValue.Type().Key().Kind() == reflect.String {
+		keyType := resultValue.Type().Key()
+		for _, key := range []string{"total", "count", "episode_id", "drama_id", "total_duration", "duration_minutes", "segments_completed", "segment_total", "is_partial"} {
+			mapValue := resultValue.MapIndex(reflect.ValueOf(key).Convert(keyType))
+			if mapValue.IsValid() {
+				summary[key] = mapValue.Interface()
+			}
+		}
+	}
+	return json.Marshal(summary)
+}
+
 func (s *TaskService) GetTask(taskID string) (*models.AsyncTask, error) {
 	var task models.AsyncTask
 	if err := s.db.Where("id = ?", taskID).First(&task).Error; err != nil {

@@ -10,13 +10,10 @@ func TestDispatchStoryboardGeneration_PublishesMQJob(t *testing.T) {
 	svc := &StoryboardService{dispatcher: dispatcher}
 
 	payload := StoryboardGenerationJobPayload{
-		UserID:        9,
-		TaskID:        "task-1",
-		EpisodeID:     "101",
-		Model:         "gpt-4.1",
-		ScriptContent: "剧情内容",
-		CharacterList: "[{\"id\":1}]",
-		SceneList:     "[{\"id\":2}]",
+		UserID:    9,
+		TaskID:    "task-1",
+		EpisodeID: "101",
+		Model:     "gpt-4.1",
 	}
 
 	if err := svc.dispatchStoryboardGeneration(payload); err != nil {
@@ -31,7 +28,10 @@ func TestDispatchStoryboardGeneration_PublishesMQJob(t *testing.T) {
 	if err := json.Unmarshal(dispatcher.job.Payload, &actual); err != nil {
 		t.Fatalf("unmarshal payload error: %v", err)
 	}
-	if actual.TaskID != payload.TaskID || actual.EpisodeID != payload.EpisodeID || actual.ScriptContent != payload.ScriptContent {
+	if actual.TaskID != payload.TaskID || actual.EpisodeID != payload.EpisodeID || actual.UserID != payload.UserID {
 		t.Fatalf("unexpected payload: %#v", actual)
+	}
+	if len(dispatcher.job.Payload) > 256 {
+		t.Fatalf("expected compact storyboard payload, got %d bytes", len(dispatcher.job.Payload))
 	}
 }

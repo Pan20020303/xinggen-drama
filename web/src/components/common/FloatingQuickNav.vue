@@ -1,5 +1,5 @@
 <template>
-  <nav class="floating-quick-nav" aria-label="快捷导航">
+  <nav v-if="!shouldHideQuickNav" class="floating-quick-nav" aria-label="快捷导航">
     <button
       v-for="item in items"
       :key="item.key"
@@ -20,7 +20,7 @@
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { useRoute, useRouter } from 'vue-router'
-import { Box, Coin, Document, Files, FolderOpened, Picture, Reading, Tools, User } from '@element-plus/icons-vue'
+import { Box, Coin, Document, Files, FolderOpened, Picture, Reading, Tools, User, UserFilled } from '@element-plus/icons-vue'
 
 interface QuickNavItem {
   key: string
@@ -40,6 +40,7 @@ const currentProjectId = computed(() => {
 const isProjectContext = computed(() => {
   return Boolean(currentProjectId.value) && route.path.startsWith('/dramas/')
 })
+const shouldHideQuickNav = computed(() => route.path.startsWith('/tools'))
 
 const currentProjectSection = computed(() => {
   const queryTab = typeof route.query.tab === 'string' ? route.query.tab : ''
@@ -119,6 +120,13 @@ const items = computed<QuickNavItem[]>(() => {
       active: route.path.startsWith('/asset-library') || route.path.startsWith('/character-library')
     },
     {
+      key: 'teams',
+      label: '团队',
+      target: '/teams',
+      icon: UserFilled,
+      active: route.path.startsWith('/teams')
+    },
+    {
       key: 'credits',
       label: '积分',
       target: '/billing/purchase',
@@ -143,6 +151,10 @@ const items = computed<QuickNavItem[]>(() => {
 })
 
 const handleClick = (item: QuickNavItem) => {
+  if (typeof item.target === 'string') {
+    window.location.href = item.target
+    return
+  }
   router.push(item.target)
 }
 </script>

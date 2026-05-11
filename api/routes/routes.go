@@ -110,6 +110,23 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 			dramas.GET("/:id/props", deps.propHandler.ListProps) // Added prop list route
 		}
 
+		teams := secured.Group("/teams")
+		{
+			teams.GET("", deps.teamHandler.ListTeams)
+			teams.POST("", deps.teamHandler.CreateTeam)
+			teams.POST("/join", deps.teamHandler.JoinByInvite)
+			teams.GET("/:id", deps.teamHandler.GetTeam)
+			teams.GET("/:id/members", deps.teamHandler.ListMembers)
+			teams.GET("/:id/analytics/summary", deps.teamHandler.GetAnalyticsSummary)
+			teams.GET("/:id/analytics/members", deps.teamHandler.GetMemberAnalytics)
+			teams.GET("/:id/usage-logs", deps.teamHandler.ListUsageLogs)
+			teams.GET("/:id/members/:member_id/assets", deps.teamHandler.ListMemberAssets)
+			teams.POST("/:id/invites", deps.teamHandler.CreateInvite)
+			teams.PATCH("/:id/members/:member_id/role", deps.teamHandler.UpdateMemberRole)
+			teams.PATCH("/:id/members/:member_id/display-name", deps.teamHandler.UpdateMemberDisplayName)
+			teams.DELETE("/:id/members/:member_id", deps.teamHandler.RemoveMember)
+		}
+
 		generation := secured.Group("/generation")
 		{
 			generation.POST("/characters", deps.scriptGenHandler.GenerateCharacters)
@@ -152,6 +169,8 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 		upload := secured.Group("/upload")
 		{
 			upload.POST("/image", deps.uploadHandler.UploadImage)
+			upload.POST("/video", deps.uploadHandler.UploadVideo)
+			upload.POST("/audio", deps.uploadHandler.UploadAudio)
 		}
 
 		// 分镜头路由

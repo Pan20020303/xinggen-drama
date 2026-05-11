@@ -128,6 +128,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/teams',
+    name: 'TeamCenter',
+    component: () => import('../views/team/TeamCenter.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/settings/account',
     name: 'AccountCenter',
     component: () => import('../views/settings/AccountCenter.vue'),

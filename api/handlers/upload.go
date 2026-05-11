@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"path/filepath"
+	"strings"
+
 	services2 "github.com/drama-generator/backend/application/services"
 	"github.com/drama-generator/backend/pkg/logger"
 	"github.com/drama-generator/backend/pkg/response"
@@ -59,7 +62,7 @@ func (h *UploadHandler) UploadImage(c *gin.Context) {
 	}
 
 	// 上传到本地存储
-	result, err := h.uploadService.UploadCharacterImage(file, header.Filename, contentType)
+	result, err := h.uploadService.UploadFile(file, header.Filename, contentType, "images")
 	if err != nil {
 		h.log.Errorw("Failed to upload image", "error", err)
 		response.InternalError(c, "上传失败")
@@ -75,6 +78,116 @@ func (h *UploadHandler) UploadImage(c *gin.Context) {
 }
 
 // UploadCharacterImage 上传角色图片（带角色ID）
+// UploadVideo 上传视频
+func (h *UploadHandler) UploadVideo(c *gin.Context) {
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.BadRequest(c, "请选择文件")
+		return
+	}
+	defer file.Close()
+
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	allowedTypes := map[string]bool{
+		"video/mp4":       true,
+		"video/mpeg":      true,
+		"video/quicktime": true,
+		"video/webm":      true,
+		"video/x-msvideo": true,
+	}
+
+	if !allowedTypes[contentType] {
+		response.BadRequest(c, "只支持视频格式(mp4, mov, webm, avi, mpeg)")
+		return
+	}
+
+	if header.Size > 500*1024*1024 {
+		response.BadRequest(c, "视频文件大小不能超过500MB")
+		return
+	}
+
+	result, err := h.uploadService.UploadFile(file, header.Filename, contentType, "videos")
+	if err != nil {
+		h.log.Errorw("Failed to upload video", "error", err)
+		response.InternalError(c, "上传失败")
+		return
+	}
+
+	response.Success(c, gin.H{
+		"url":        result.URL,
+		"local_path": result.LocalPath,
+		"filename":   header.Filename,
+		"size":       header.Size,
+	})
+}
+
+// UploadAudio 上传音频
+func (h *UploadHandler) UploadAudio(c *gin.Context) {
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.BadRequest(c, "请选择文件")
+		return
+	}
+	defer file.Close()
+
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	allowedTypes := map[string]bool{
+		"audio/mpeg":  true,
+		"audio/mp3":   true,
+		"audio/wav":   true,
+		"audio/x-wav": true,
+		"audio/m4a":   true,
+		"audio/x-m4a": true,
+		"audio/mp4":   true,
+		"audio/aac":   true,
+		"audio/ogg":   true,
+		"audio/flac":  true,
+		"audio/amr":   true,
+	}
+	allowedExts := map[string]bool{
+		".mp3":  true,
+		".wav":  true,
+		".m4a":  true,
+		".aac":  true,
+		".ogg":  true,
+		".oga":  true,
+		".flac": true,
+		".amr":  true,
+	}
+
+	if !allowedTypes[contentType] && !allowedExts[strings.ToLower(filepath.Ext(header.Filename))] {
+		response.BadRequest(c, "只支持音频格式(mp3, wav, m4a, aac, ogg, flac, amr)")
+		return
+	}
+
+	if header.Size > 100*1024*1024 {
+		response.BadRequest(c, "音频文件大小不能超过100MB")
+		return
+	}
+
+	result, err := h.uploadService.UploadFile(file, header.Filename, contentType, "audios")
+	if err != nil {
+		h.log.Errorw("Failed to upload audio", "error", err)
+		response.InternalError(c, "上传失败")
+		return
+	}
+
+	response.Success(c, gin.H{
+		"url":        result.URL,
+		"local_path": result.LocalPath,
+		"filename":   header.Filename,
+		"size":       header.Size,
+	})
+}
+
 func (h *UploadHandler) UploadCharacterImage(c *gin.Context) {
 	userID, err := tenant.GetUserID(c)
 	if err != nil {

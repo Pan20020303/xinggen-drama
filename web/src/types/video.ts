@@ -11,6 +11,10 @@ export interface VideoGeneration {
   model?: string
   image_url?: string
   first_frame_url?: string
+  last_frame_url?: string
+  reference_mode?: string
+  reference_image_urls?: string
+  reference_map?: string
   duration?: number
   fps?: number
   resolution?: string
@@ -19,6 +23,8 @@ export interface VideoGeneration {
   motion_level?: number
   camera_motion?: string
   seed?: number
+  generate_audio?: boolean
+  watermark?: boolean
   video_url?: string
   local_path?: string
   status: VideoStatus
@@ -53,10 +59,27 @@ export interface GenerateVideoRequest {
   motion_level?: number
   camera_motion?: string
   seed?: number
+  generate_audio?: boolean
+  watermark?: boolean
   reference_mode?: string   // 参考图模式：single, first_last, multiple, none
   first_frame_url?: string  // 首帧图片URL
   last_frame_url?: string   // 尾帧图片URL
   reference_image_urls?: string[]  // 多图参考模式
+  reference_video_urls?: string[]  // Seedance 2.0 参考视频
+  reference_voice_urls?: string[]  // R2V 音频参考
+  reference_map?: Array<{
+    alias: string
+    canonical_name: string
+    image_key: string
+    media_key?: string
+    media_type?: 'image' | 'video' | 'audio'
+    slot_index: number
+    name: string
+    url: string
+    local_path?: string
+    source_type?: string
+    source_id?: string
+  }>
 }
 
 export interface VideoGenerationListParams {

@@ -8,6 +8,7 @@ import {
   fillVideoPromptFromTemplate,
   pickRandomVideoPromptTemplate,
   buildVideoReferencePayload,
+  inferVideoToolModelConfig,
   resolveAllowedVideoMode
 } from '../toolTextToVideo.helpers'
 
@@ -71,8 +72,74 @@ describe('video prompt templates', () => {
     })
   })
 
+  it('splits Wan R2V audio references into reference voice urls', () => {
+    expect(
+      buildVideoReferencePayload('image', [
+        { url: '/static/images/a.png', localPath: 'images/a.png', mediaType: 'image' },
+        { url: '/static/audios/voice.mp3', localPath: 'audios/voice.mp3', mediaType: 'audio' }
+      ], 5)
+    ).toEqual({
+      reference_mode: 'multiple',
+      reference_image_urls: ['images/a.png'],
+      reference_voice_urls: ['/static/audios/voice.mp3']
+    })
+  })
+
+  it('splits Seedance 2.0 image video and audio references into separate payload fields', () => {
+    expect(
+      buildVideoReferencePayload('image', [
+        { url: '/static/images/a.png', localPath: 'images/a.png', mediaType: 'image' },
+        { url: '/static/videos/ref.mp4', mediaType: 'video' },
+        { url: '/static/audios/voice.mp3', localPath: 'audios/voice.mp3', mediaType: 'audio' }
+      ], 15)
+    ).toEqual({
+      reference_mode: 'multiple',
+      reference_image_urls: ['images/a.png'],
+      reference_video_urls: ['/static/videos/ref.mp4'],
+      reference_voice_urls: ['/static/audios/voice.mp3']
+    })
+  })
+
   it('returns a text-only model config fallback when model id is unknown', () => {
     expect(getVideoToolModelConfig('unknown-model').id).toBe(VIDEO_TOOL_MODELS[0].id)
+  })
+
+  it('limits Wan image-to-video to first and last frame references', () => {
+    const model = inferVideoToolModelConfig('wan2.7-i2v', 'aliyun')
+
+    expect(model.maxReferenceImages).toBe(2)
+    expect(model.durationOptions[0]).toBe(1)
+    expect(model.durationOptions.at(-1)).toBe(15)
+  })
+
+  it('keeps Wan reference-to-video multi-reference capacity', () => {
+    const model = inferVideoToolModelConfig('wan2.7-r2v', 'aliyun')
+
+    expect(model.maxReferenceImages).toBe(5)
+    expect(model.aspectRatioOptions).toContain('4:3')
+  })
+
+  it('applies Seedance 2.0 multimodal reference limits from the provider docs', () => {
+    const model = inferVideoToolModelConfig('seedance2.0', 'doubao')
+
+    expect(model.maxReferenceImages).toBe(15)
+    expect(model.durationOptions).toEqual([-1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    expect(model.resolutionOptions).toEqual(['480p', '720p', '1080p'])
+    expect(model.aspectRatioOptions).toContain('adaptive')
+    expect(model.supportsAudioToggle).toBe(true)
+    expect(model.supportsWatermarkToggle).toBe(true)
+  })
+
+  it('uses the platform config name to infer Seedance 2.0 when the model id is legacy', () => {
+    const model = inferVideoToolModelConfig(
+      'doubao-seedance-1-0-pro-fast-251015',
+      'doubao',
+      'seedance2.0'
+    )
+
+    expect(model.maxReferenceImages).toBe(15)
+    expect(model.durationOptions).toContain(15)
+    expect(model.resolutionOptions).toEqual(['480p', '720p', '1080p'])
   })
 
   it('forces image mode back to text when selected model does not support image references', () => {

@@ -19,6 +19,7 @@ type appDependencies struct {
 	authService                *services.AuthService
 	taskService                *services.TaskService
 	aiService                  *services.AIService
+	teamService                *services.TeamService
 	adminAuditService          *services.AdminAuditService
 	adminUserService           *services.AdminUserService
 	adminBillingService        *services.AdminBillingService
@@ -55,6 +56,7 @@ type appDependencies struct {
 	audioExtractionHandler     *handlers.AudioExtractionHandler
 	settingsHandler            *handlers.SettingsHandler
 	propHandler                *handlers.PropHandler
+	teamHandler                *handlers.TeamHandler
 	shutdownHooks              []func(context.Context) error
 }
 
@@ -82,6 +84,7 @@ func buildAppDependencies(cfg *config.Config, db *gorm.DB, log *logger.Logger, l
 	userRepo := persistence.NewGormUserRepository(db)
 	authService := services.NewAuthService(userRepo, cfg, log)
 	taskService := services.NewTaskService(db, log)
+	teamService := services.NewTeamService(db)
 	adminAuditService := services.NewAdminAuditService(db)
 	adminUserService := services.NewAdminUserService(db, log, adminAuditService)
 	adminBillingService := services.NewAdminBillingService(db, log, adminAuditService)
@@ -95,7 +98,7 @@ func buildAppDependencies(cfg *config.Config, db *gorm.DB, log *logger.Logger, l
 	storyboardService := services.NewStoryboardService(db, cfg, taskBus, log)
 	videoGenerationService := services.NewVideoGenerationService(db, cfg, transferService, localStoragePtr, aiService, taskBus, log, promptI18n)
 	videoMergeService := services.NewVideoMergeService(db, nil, cfg.Storage.LocalPath, cfg.Storage.BaseURL, log)
-	assetService := services.NewAssetService(db, log)
+	assetService := services.NewAssetService(db, log, teamService)
 	audioExtractionService := services.NewAudioExtractionService(log)
 	propService := services.NewPropService(db, aiService, taskService, imageGenService, log, cfg, taskBus)
 	uploadService, err := services.NewUploadService(cfg, log)
@@ -135,8 +138,7 @@ func buildAppDependencies(cfg *config.Config, db *gorm.DB, log *logger.Logger, l
 			if err := json.Unmarshal(job.Payload, &payload); err != nil {
 				return fmt.Errorf("decode storyboard payload: %w", err)
 			}
-			storyboardService.ProcessStoryboardGeneration(payload.UserID, payload.TaskID, payload.EpisodeID, payload.Model, payload.ScriptContent, payload.CharacterList, payload.SceneList)
-			return nil
+			return storyboardService.ProcessStoryboardGenerationJob(payload)
 		})
 		rabbitBus.Register(services.JobTypeCharacterExtraction, func(ctx context.Context, job services.AsyncJob) error {
 			var payload services.CharacterExtractionJobPayload
@@ -173,6 +175,7 @@ func buildAppDependencies(cfg *config.Config, db *gorm.DB, log *logger.Logger, l
 		authService:                authService,
 		taskService:                taskService,
 		aiService:                  aiService,
+		teamService:                teamService,
 		adminAuditService:          adminAuditService,
 		adminUserService:           adminUserService,
 		adminBillingService:        adminBillingService,
@@ -209,6 +212,7 @@ func buildAppDependencies(cfg *config.Config, db *gorm.DB, log *logger.Logger, l
 		audioExtractionHandler:     handlers.NewAudioExtractionHandler(audioExtractionService, log, cfg.Storage.LocalPath),
 		settingsHandler:            handlers.NewSettingsHandler(cfg, log),
 		propHandler:                handlers.NewPropHandler(propService, log),
+		teamHandler:                handlers.NewTeamHandler(teamService, log),
 		shutdownHooks:              shutdownHooks,
 	}, nil
 }

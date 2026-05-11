@@ -32,9 +32,34 @@ type VideoGenerationService struct {
 }
 
 const (
-	videoPollMaxAttempts = 300
-	videoPollInterval    = 10 * time.Second
+	videoPollMaxAttempts               = 300
+	videoPollInterval                  = 10 * time.Second
+	maxVideoReferenceImageDataURIBytes = 1200 * 1024
 )
+
+func isVideoReferenceURL(url string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(url))
+	return strings.HasPrefix(normalized, "data:video/") ||
+		strings.HasPrefix(normalized, "file://") ||
+		strings.Contains(normalized, ".mp4") ||
+		strings.Contains(normalized, ".mov") ||
+		strings.Contains(normalized, ".webm") ||
+		strings.Contains(normalized, ".mkv") ||
+		strings.Contains(normalized, ".avi")
+}
+
+func isAudioReferenceURL(url string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(url))
+	return strings.HasPrefix(normalized, "data:audio/") ||
+		strings.Contains(normalized, ".mp3") ||
+		strings.Contains(normalized, ".wav") ||
+		strings.Contains(normalized, ".m4a") ||
+		strings.Contains(normalized, ".aac") ||
+		strings.Contains(normalized, ".ogg") ||
+		strings.Contains(normalized, ".oga") ||
+		strings.Contains(normalized, ".flac") ||
+		strings.Contains(normalized, ".amr")
+}
 
 func NewVideoGenerationService(db *gorm.DB, cfg *config.Config, transferService *ResourceTransferService, localStorage *storage.LocalStorage, aiService *AIService, dispatcher JobDispatcher, log *logger.Logger, promptI18n *PromptI18n) *VideoGenerationService {
 	service := &VideoGenerationService{
@@ -76,33 +101,37 @@ type GenerateVideoRequest struct {
 	DramaID      string `json:"drama_id"`
 	ImageGenID   *uint  `json:"image_gen_id"`
 
-	// 参考图模式：single, first_last, multiple, none
+	// 鍙傝€冨浘妯″紡锛歴ingle, first_last, multiple, none
 	ReferenceMode string `json:"reference_mode"`
 
-	// 单图模式
+	// 鍗曞浘妯″紡
 	ImageURL       string  `json:"image_url"`
-	ImageLocalPath *string `json:"image_local_path"` // 单图模式的本地路径
-
-	// 首尾帧模式
+	ImageLocalPath *string `json:"image_local_path"` // 鍗曞浘妯″紡鐨勬湰鍦拌矾寰?
+	// First and last frame mode.
 	FirstFrameURL       *string `json:"first_frame_url"`
-	FirstFrameLocalPath *string `json:"first_frame_local_path"` // 首帧本地路径
+	FirstFrameLocalPath *string `json:"first_frame_local_path"` // 棣栧抚鏈湴璺緞
 	LastFrameURL        *string `json:"last_frame_url"`
-	LastFrameLocalPath  *string `json:"last_frame_local_path"` // 尾帧本地路径
+	LastFrameLocalPath  *string `json:"last_frame_local_path"` // 灏惧抚鏈湴璺緞
 
-	// 多图模式
+	// 澶氬浘妯″紡
 	ReferenceImageURLs []string `json:"reference_image_urls"`
+	ReferenceVideoURLs []string `json:"reference_video_urls"`
+	ReferenceVoiceURLs []string `json:"reference_voice_urls"`
+	ReferenceMap       any      `json:"reference_map"`
 
-	Prompt       string  `json:"prompt" binding:"required,min=5,max=2000"`
-	Provider     string  `json:"provider"`
-	Model        string  `json:"model"`
-	Duration     *int    `json:"duration"`
-	FPS          *int    `json:"fps"`
-	Resolution   *string `json:"resolution"`
-	AspectRatio  *string `json:"aspect_ratio"`
-	Style        *string `json:"style"`
-	MotionLevel  *int    `json:"motion_level"`
-	CameraMotion *string `json:"camera_motion"`
-	Seed         *int64  `json:"seed"`
+	Prompt        string  `json:"prompt" binding:"required,min=5,max=5000"`
+	Provider      string  `json:"provider"`
+	Model         string  `json:"model"`
+	Duration      *int    `json:"duration"`
+	FPS           *int    `json:"fps"`
+	Resolution    *string `json:"resolution"`
+	AspectRatio   *string `json:"aspect_ratio"`
+	Style         *string `json:"style"`
+	MotionLevel   *int    `json:"motion_level"`
+	CameraMotion  *string `json:"camera_motion"`
+	Seed          *int64  `json:"seed"`
+	GenerateAudio *bool   `json:"generate_audio"`
+	Watermark     *bool   `json:"watermark"`
 }
 
 func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVideoRequest) (*models.VideoGeneration, error) {
@@ -147,42 +176,56 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 	}
 
 	videoGen := &models.VideoGeneration{
-		UserID:       userID,
-		StoryboardID: request.StoryboardID,
-		DramaID:      dramaIDParsed,
-		ImageGenID:   request.ImageGenID,
-		Provider:     provider,
-		Prompt:       request.Prompt,
-		Model:        actualModel,
-		Duration:     request.Duration,
-		FPS:          request.FPS,
-		Resolution:   request.Resolution,
-		AspectRatio:  request.AspectRatio,
-		Style:        request.Style,
-		MotionLevel:  request.MotionLevel,
-		CameraMotion: request.CameraMotion,
-		Seed:         request.Seed,
-		Status:       models.VideoStatusPending,
+		UserID:        userID,
+		StoryboardID:  request.StoryboardID,
+		DramaID:       dramaIDParsed,
+		ImageGenID:    request.ImageGenID,
+		Provider:      provider,
+		Prompt:        request.Prompt,
+		Model:         actualModel,
+		Duration:      request.Duration,
+		FPS:           request.FPS,
+		Resolution:    request.Resolution,
+		AspectRatio:   request.AspectRatio,
+		Style:         request.Style,
+		MotionLevel:   request.MotionLevel,
+		CameraMotion:  request.CameraMotion,
+		Seed:          request.Seed,
+		GenerateAudio: request.GenerateAudio,
+		Watermark:     request.Watermark,
+		Status:        models.VideoStatusPending,
 	}
 	if billingRefID != "" {
 		videoGen.BillingRefID = &billingRefID
 	}
 
-	// 根据参考图模式处理不同的参数
+	// Apply the requested reference mode if the caller specified one.
 	if request.ReferenceMode != "" {
 		videoGen.ReferenceMode = &request.ReferenceMode
+	}
+	if request.ReferenceMap != nil {
+		if referenceMapJSON, err := json.Marshal(request.ReferenceMap); err == nil {
+			referenceMapStr := string(referenceMapJSON)
+			videoGen.ReferenceMap = &referenceMapStr
+		}
+	}
+	buildStoredReferenceURLs := func() []string {
+		referenceURLs := append([]string{}, request.ReferenceImageURLs...)
+		referenceURLs = append(referenceURLs, request.ReferenceVideoURLs...)
+		referenceURLs = append(referenceURLs, request.ReferenceVoiceURLs...)
+		return referenceURLs
 	}
 
 	switch request.ReferenceMode {
 	case "single":
-		// 单图模式 - 优先使用 local_path
+		// 鍗曞浘妯″紡 - 浼樺厛浣跨敤 local_path
 		if request.ImageLocalPath != nil && *request.ImageLocalPath != "" {
 			videoGen.ImageURL = request.ImageLocalPath
 		} else if request.ImageURL != "" {
 			videoGen.ImageURL = &request.ImageURL
 		}
 	case "first_last":
-		// 首尾帧模式 - 优先使用 local_path
+		// 棣栧熬甯фā寮?- 浼樺厛浣跨敤 local_path
 		if request.FirstFrameLocalPath != nil && *request.FirstFrameLocalPath != "" {
 			videoGen.FirstFrameURL = request.FirstFrameLocalPath
 		} else if request.FirstFrameURL != nil {
@@ -194,18 +237,19 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 			videoGen.LastFrameURL = request.LastFrameURL
 		}
 	case "multiple":
-		// 多图模式
-		if len(request.ReferenceImageURLs) > 0 {
-			referenceImagesJSON, err := json.Marshal(request.ReferenceImageURLs)
+		// 澶氬浘妯″紡
+		referenceURLs := buildStoredReferenceURLs()
+		if len(referenceURLs) > 0 {
+			referenceImagesJSON, err := json.Marshal(referenceURLs)
 			if err == nil {
 				referenceImagesStr := string(referenceImagesJSON)
 				videoGen.ReferenceImageURLs = &referenceImagesStr
 			}
 		}
 	case "none":
-		// 无参考图，纯文本生成
+		// 鏃犲弬鑰冨浘锛岀函鏂囨湰鐢熸垚
 	default:
-		// 向后兼容：如果没有指定模式，根据提供的参数自动判断
+		// Backward compatibility: infer the reference mode from legacy fields.
 		if request.ImageURL != "" {
 			videoGen.ImageURL = &request.ImageURL
 			mode := "single"
@@ -215,8 +259,8 @@ func (s *VideoGenerationService) GenerateVideo(userID uint, request *GenerateVid
 			videoGen.LastFrameURL = request.LastFrameURL
 			mode := "first_last"
 			videoGen.ReferenceMode = &mode
-		} else if len(request.ReferenceImageURLs) > 0 {
-			referenceImagesJSON, err := json.Marshal(request.ReferenceImageURLs)
+		} else if len(request.ReferenceImageURLs) > 0 || len(request.ReferenceVideoURLs) > 0 || len(request.ReferenceVoiceURLs) > 0 {
+			referenceImagesJSON, err := json.Marshal(buildStoredReferenceURLs())
 			if err == nil {
 				referenceImagesStr := string(referenceImagesJSON)
 				videoGen.ReferenceImageURLs = &referenceImagesStr
@@ -285,7 +329,7 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 		return
 	}
 
-	// 获取drama的style信息
+	// 鑾峰彇drama鐨剆tyle淇℃伅
 	if videoGen.DramaID != nil {
 		var drama models.Drama
 		if err := s.db.First(&drama, *videoGen.DramaID).Error; err != nil {
@@ -332,12 +376,18 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 	if videoGen.Seed != nil {
 		opts = append(opts, video.WithSeed(*videoGen.Seed))
 	}
+	if videoGen.GenerateAudio != nil {
+		opts = append(opts, video.WithGenerateAudio(*videoGen.GenerateAudio))
+	}
+	if videoGen.Watermark != nil {
+		opts = append(opts, video.WithWatermark(*videoGen.Watermark))
+	}
 
-	// 根据参考图模式添加相应的选项，并将本地图片转换为base64
+	// 鏍规嵁鍙傝€冨浘妯″紡娣诲姞鐩稿簲鐨勯€夐」锛屽苟灏嗘湰鍦板浘鐗囪浆鎹负base64
 	if videoGen.ReferenceMode != nil {
 		switch *videoGen.ReferenceMode {
 		case "first_last":
-			// 首尾帧模式 - 转换本地图片为base64
+			// 棣栧熬甯фā寮?- 杞崲鏈湴鍥剧墖涓篵ase64
 			if videoGen.FirstFrameURL != nil {
 				firstFrameBase64, err := s.convertImageToBase64(*videoGen.FirstFrameURL)
 				if err != nil {
@@ -357,12 +407,22 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 				}
 			}
 		case "multiple":
-			// 多图模式 - 转换本地图片为base64
+			// 澶氬浘妯″紡 - 杞崲鏈湴鍥剧墖涓篵ase64
 			if videoGen.ReferenceImageURLs != nil {
 				var imageURLs []string
 				if err := json.Unmarshal([]byte(*videoGen.ReferenceImageURLs), &imageURLs); err == nil {
 					var base64Images []string
+					var referenceVideos []string
+					var referenceVoices []string
 					for _, imgURL := range imageURLs {
+						if isAudioReferenceURL(imgURL) {
+							referenceVoices = append(referenceVoices, s.prepareVideoReferenceURL(imgURL))
+							continue
+						}
+						if isVideoReferenceURL(imgURL) {
+							referenceVideos = append(referenceVideos, s.prepareVideoReferenceURL(imgURL))
+							continue
+						}
 						base64Img, err := s.convertImageToBase64(imgURL)
 						if err != nil {
 							s.log.Warnw("Failed to convert reference image to base64, using original URL", "error", err, "url", imgURL)
@@ -371,40 +431,49 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 							base64Images = append(base64Images, base64Img)
 						}
 					}
-					opts = append(opts, video.WithReferenceImages(base64Images))
+					if len(base64Images) > 0 {
+						opts = append(opts, video.WithReferenceImages(base64Images))
+					}
+					if len(referenceVideos) > 0 {
+						opts = append(opts, video.WithReferenceVideos(referenceVideos))
+					}
+					if len(referenceVoices) > 0 {
+						opts = append(opts, video.WithReferenceVoices(referenceVoices))
+					}
 				}
 			}
 		}
 	}
 
-	// 构造imageURL参数（单图模式使用，其他模式传空字符串）
-	// 如果是本地图片，转换为base64
+	// 鏋勯€爄mageURL鍙傛暟锛堝崟鍥炬ā寮忎娇鐢紝鍏朵粬妯″紡浼犵┖瀛楃涓诧級
+	// 濡傛灉鏄湰鍦板浘鐗囷紝杞崲涓篵ase64
 	imageURL := ""
 	if videoGen.ImageURL != nil {
-		base64Image, err := s.convertImageToBase64(*videoGen.ImageURL)
-		if err != nil {
-			s.log.Warnw("Failed to convert image to base64, using original URL", "error", err)
-			imageURL = *videoGen.ImageURL
+		if isVideoReferenceURL(*videoGen.ImageURL) {
+			imageURL = s.prepareVideoReferenceURL(*videoGen.ImageURL)
 		} else {
-			imageURL = base64Image
+			base64Image, err := s.convertImageToBase64(*videoGen.ImageURL)
+			if err != nil {
+				s.log.Warnw("Failed to convert image to base64, using original URL", "error", err)
+				imageURL = *videoGen.ImageURL
+			} else {
+				imageURL = base64Image
+			}
 		}
 	}
 
-	// 构建完整的提示词：风格提示词 + 约束提示词 + 用户提示词
 	prompt := videoGen.Prompt
 
-	// 2. 添加视频约束提示词
-	// 根据参考图模式选择对应的约束提示词
-	referenceMode := "single" // 默认单图模式
+	// Pick the matching constraint prompt for the active reference mode.
+	referenceMode := "single" // 榛樿鍗曞浘妯″紡
 	if videoGen.ReferenceMode != nil {
 		referenceMode = *videoGen.ReferenceMode
 	}
 
-	// 如果是单图模式，需要检查图片是否为动作序列图
 	if referenceMode == "single" && videoGen.ImageGenID != nil {
 		var imageGen models.ImageGeneration
 		if err := s.db.First(&imageGen, *videoGen.ImageGenID).Error; err == nil {
-			// 如果图片的frame_type是action，使用动作序列约束提示词
+			// 濡傛灉鍥剧墖鐨刦rame_type鏄痑ction锛屼娇鐢ㄥ姩浣滃簭鍒楃害鏉熸彁绀鸿瘝
 			if imageGen.FrameType != nil && *imageGen.FrameType == "action" {
 				referenceMode = "action_sequence"
 				s.log.Infow("Detected action sequence image in single mode",
@@ -424,7 +493,7 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 			"constraint_prompt_length", len(constraintPrompt))
 	}
 
-	// 打印完整的提示词信息
+	// 鎵撳嵃瀹屾暣鐨勬彁绀鸿瘝淇℃伅
 	s.log.Infow("Video generation prompts",
 		"id", videoGenID,
 		"user_prompt", videoGen.Prompt,
@@ -565,13 +634,13 @@ func (s *VideoGenerationService) pollTaskStatus(videoGenID uint, taskID string, 
 		}
 
 		// Task still in progress - log and continue polling
-		s.log.Infow("Video generation in progress", "id", videoGenID, "attempt", attempt+1, "max_attempts", videoPollMaxAttempts)
+		s.log.Infow("Video generation still processing", "id", videoGenID, "task_id", taskID, "attempt", attempt+1)
 	}
 
 	// CRITICAL FIX: Handle polling timeout gracefully
 	// After maxAttempts (50 minutes), mark task as failed if still not completed
 	// This prevents indefinite polling and resource waste
-	s.updateVideoGenError(videoGenID, fmt.Sprintf("polling timeout after %d attempts (%.1f minutes)", videoPollMaxAttempts, float64(videoPollMaxAttempts*int(videoPollInterval))/60.0))
+	s.updateVideoGenError(videoGenID, "video generation timeout")
 }
 
 func (s *VideoGenerationService) ProcessVideoPollStatus(payload VideoPollStatusJobPayload) {
@@ -643,7 +712,7 @@ func (s *VideoGenerationService) ProcessVideoPollStatus(payload VideoPollStatusJ
 
 func (s *VideoGenerationService) requeueVideoPoll(payload VideoPollStatusJobPayload) {
 	if payload.Attempt+1 >= videoPollMaxAttempts {
-		s.updateVideoGenError(payload.VideoGenerationID, fmt.Sprintf("polling timeout after %d attempts (%.1f minutes)", videoPollMaxAttempts, float64(videoPollMaxAttempts*int(videoPollInterval))/60.0))
+		s.updateVideoGenError(payload.VideoGenerationID, "video generation timeout")
 		return
 	}
 
@@ -665,7 +734,7 @@ func (s *VideoGenerationService) requeueVideoPoll(payload VideoPollStatusJobPayl
 func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoURL string, duration *int, width *int, height *int, firstFrameURL *string) {
 	var localVideoPath *string
 
-	// 下载视频到本地存储并保存相对路径到数据库
+	// 涓嬭浇瑙嗛鍒版湰鍦板瓨鍌ㄥ苟淇濆瓨鐩稿璺緞鍒版暟鎹簱
 	if s.localStorage != nil && videoURL != "" {
 		downloadResult, err := s.localStorage.DownloadFromURLWithPath(videoURL, "videos")
 		if err != nil {
@@ -682,13 +751,12 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 		}
 	}
 
-	// 如果视频已下载到本地，探测真实时长
-	// 特别是当 AI 服务返回的 duration 为 0 或 nil 时，必须探测
+	// 濡傛灉瑙嗛宸蹭笅杞藉埌鏈湴锛屾帰娴嬬湡瀹炴椂闀?	// 鐗瑰埆鏄綋 AI 鏈嶅姟杩斿洖鐨?duration 涓?0 鎴?nil 鏃讹紝蹇呴』鎺㈡祴
 	shouldProbe := localVideoPath != nil && s.ffmpeg != nil && (duration == nil || *duration == 0)
 	if shouldProbe {
 		absPath := s.localStorage.GetAbsolutePath(*localVideoPath)
 		if probedDuration, err := s.ffmpeg.GetVideoDuration(absPath); err == nil {
-			// 转换为整数秒（向上取整）
+			// 杞崲涓烘暣鏁扮锛堝悜涓婂彇鏁达級
 			durationInt := int(probedDuration + 0.5)
 			duration = &durationInt
 			s.log.Infow("Probed video duration (was 0 or nil)",
@@ -702,7 +770,7 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 				"local_path", *localVideoPath)
 		}
 	} else if localVideoPath != nil && s.ffmpeg != nil && duration != nil && *duration > 0 {
-		// 即使有 duration，也验证一下（可选）
+		// 鍗充娇鏈?duration锛屼篃楠岃瘉涓€涓嬶紙鍙€夛級
 		absPath := s.localStorage.GetAbsolutePath(*localVideoPath)
 		if probedDuration, err := s.ffmpeg.GetVideoDuration(absPath); err == nil {
 			durationInt := int(probedDuration + 0.5)
@@ -711,13 +779,11 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 					"id", videoGenID,
 					"provided", *duration,
 					"probed", durationInt)
-				// 使用探测到的时长（更准确）
 				duration = &durationInt
 			}
 		}
 	}
 
-	// 下载首帧图片到本地存储（仅用于缓存，不更新数据库）
 	if firstFrameURL != nil && *firstFrameURL != "" && s.localStorage != nil {
 		_, err := s.localStorage.DownloadFromURL(*firstFrameURL, "video_frames")
 		if err != nil {
@@ -732,13 +798,11 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 		}
 	}
 
-	// 数据库中保存原始URL和本地路径
 	updates := map[string]interface{}{
 		"status":     models.VideoStatusCompleted,
 		"video_url":  videoURL,
 		"local_path": localVideoPath,
 	}
-	// 只有当 duration 大于 0 时才保存，避免保存无效的 0 值
 	if duration != nil && *duration > 0 {
 		updates["duration"] = *duration
 	}
@@ -760,11 +824,10 @@ func (s *VideoGenerationService) completeVideoGeneration(videoGenID uint, videoU
 	var videoGen models.VideoGeneration
 	if err := s.db.First(&videoGen, videoGenID).Error; err == nil {
 		if videoGen.StoryboardID != nil {
-			// 更新 Storyboard 的 video_url 和 duration
+			// 鏇存柊 Storyboard 鐨?video_url 鍜?duration
 			storyboardUpdates := map[string]interface{}{
 				"video_url": videoURL,
 			}
-			// 只有当 duration 大于 0 时才更新，避免用无效的 0 值覆盖
 			if duration != nil && *duration > 0 {
 				storyboardUpdates["duration"] = *duration
 			}
@@ -788,7 +851,7 @@ func (s *VideoGenerationService) updateVideoGenError(videoGenID uint, errorMsg s
 
 	if err := s.db.Model(&models.VideoGeneration{}).Where("id = ?", videoGenID).Updates(map[string]interface{}{
 		"status":    models.VideoStatusFailed,
-		"error_msg": errorMsg,
+		"error_msg": normalizeVideoGenerationError(errorMsg),
 	}).Error; err != nil {
 		s.log.Errorw("Failed to update video generation error", "error", err, "id", videoGenID)
 	}
@@ -801,8 +864,20 @@ func (s *VideoGenerationService) updateVideoGenError(videoGenID uint, errorMsg s
 	}
 }
 
+func normalizeVideoGenerationError(errorMsg string) string {
+	trimmed := strings.TrimSpace(errorMsg)
+	lowered := strings.ToLower(trimmed)
+	if strings.Contains(lowered, "inappropriate content") ||
+		strings.Contains(lowered, "sensitive content") ||
+		strings.Contains(lowered, "content policy") ||
+		strings.Contains(lowered, "risk control") {
+		return "生成结果触发了供应商内容安全拦截。请调整提示词或参考图，避免血腥、暴力、色情、未成年人、真实人物敏感描写等内容后重试。原始错误：" + trimmed
+	}
+	return trimmed
+}
+
 func (s *VideoGenerationService) getVideoClient(userID uint, provider string, modelName string) (video.VideoClient, error) {
-	// 根据模型名称获取AI配置
+	// 鏍规嵁妯″瀷鍚嶇О鑾峰彇AI閰嶇疆
 	var config *models.AIServiceConfig
 	var err error
 
@@ -822,7 +897,6 @@ func (s *VideoGenerationService) getVideoClient(userID uint, provider string, mo
 		}
 	}
 
-	// 使用配置中的信息创建客户端
 	baseURL := config.BaseURL
 	apiKey := config.APIKey
 	model := modelName
@@ -830,7 +904,7 @@ func (s *VideoGenerationService) getVideoClient(userID uint, provider string, mo
 		model = config.Model[0]
 	}
 
-	// 根据配置中的 provider 创建对应的客户端
+	// 鏍规嵁閰嶇疆涓殑 provider 鍒涘缓瀵瑰簲鐨勫鎴风
 	var endpoint string
 	var queryEndpoint string
 
@@ -839,13 +913,15 @@ func (s *VideoGenerationService) getVideoClient(userID uint, provider string, mo
 		endpoint = "/video/generations"
 		queryEndpoint = "/video/task/{taskId}"
 		return video.NewChatfireClient(baseURL, apiKey, model, endpoint, queryEndpoint), nil
+	case "aliyun", "dashscope", "happyhorse":
+		return video.NewAliyunWanxClient(baseURL, apiKey, model, config.Endpoint, config.QueryEndpoint), nil
 	case "doubao", "volcengine", "volces":
 		endpoint = "/contents/generations/tasks"
 		queryEndpoint = "/contents/generations/tasks/{taskId}"
 		return video.NewVolcesArkClient(baseURL, apiKey, model, endpoint, queryEndpoint), nil
 	case "openai":
-		// OpenAI Sora 使用 /v1/videos 端点
-		return video.NewOpenAISoraClient(baseURL, apiKey, model), nil
+		// OpenAI-compatible providers may override create/query paths and response fields.
+		return video.NewOpenAISoraClient(baseURL, apiKey, model, config.Endpoint, config.QueryEndpoint), nil
 	case "runway":
 		return video.NewRunwayClient(baseURL, apiKey, model), nil
 	case "pika":
@@ -958,7 +1034,6 @@ func (s *VideoGenerationService) GenerateVideoFromImage(userID uint, imageGenID 
 		return nil, fmt.Errorf("image is not ready")
 	}
 
-	// 获取关联的Storyboard以获取时长
 	var duration *int
 	if imageGen.StoryboardID != nil {
 		var storyboard models.Storyboard
@@ -1022,46 +1097,70 @@ func (s *VideoGenerationService) DeleteVideoGeneration(userID uint, id uint) err
 	return s.db.Where("id = ? AND user_id = ?", id, userID).Delete(&models.VideoGeneration{}).Error
 }
 
-// convertImageToBase64 将图片转换为base64格式
-// 优先使用本地存储的图片，如果没有则使用URL
+func (s *VideoGenerationService) prepareVideoReferenceURL(rawURL string) string {
+	if s.localStorage == nil {
+		return rawURL
+	}
+	normalized := strings.ToLower(strings.TrimSpace(rawURL))
+	if strings.HasPrefix(normalized, "http://") ||
+		strings.HasPrefix(normalized, "https://") ||
+		strings.HasPrefix(normalized, "data:") {
+		return rawURL
+	}
+	relativePath := staticRelativePath(rawURL)
+	if relativePath == "" {
+		return rawURL
+	}
+	return s.localStorage.GetURL(relativePath)
+}
+
+func staticRelativePath(rawURL string) string {
+	if strings.Contains(rawURL, "/static/") {
+		parts := strings.Split(rawURL, "/static/")
+		if len(parts) == 2 {
+			return strings.TrimLeft(parts[1], "/")
+		}
+	}
+	if strings.HasPrefix(rawURL, "static/") {
+		return strings.TrimPrefix(rawURL, "static/")
+	}
+	if !strings.HasPrefix(rawURL, "http://") &&
+		!strings.HasPrefix(rawURL, "https://") &&
+		!strings.HasPrefix(rawURL, "data:") &&
+		!strings.HasPrefix(rawURL, "file://") {
+		return strings.TrimLeft(rawURL, "/")
+	}
+	return ""
+}
+
+// convertImageToBase64 灏嗗浘鐗囪浆鎹负base64鏍煎紡
+// 浼樺厛浣跨敤鏈湴瀛樺偍鐨勫浘鐗囷紝濡傛灉娌℃湁鍒欎娇鐢║RL
 func (s *VideoGenerationService) convertImageToBase64(imageURL string) (string, error) {
-	// 如果已经是base64格式，直接返回
+	// If the caller already provided a data URI, keep it only when it is safely below the provider limit.
 	if strings.HasPrefix(imageURL, "data:") {
+		if len(imageURL) > maxVideoReferenceImageDataURIBytes {
+			return "", fmt.Errorf("reference image data is too large, please upload a smaller image")
+		}
 		return imageURL, nil
 	}
 
-	// 尝试从本地存储读取
+	// Prefer local storage so reference images uploaded through this app can be encoded with a size guard.
 	if s.localStorage != nil {
-		var relativePath string
-
-		// 1. 检查是否是本地URL（包含 /static/）
-		if strings.Contains(imageURL, "/static/") {
-			// 提取相对路径，例如从 "http://localhost:5678/static/images/xxx.jpg" 提取 "images/xxx.jpg"
-			parts := strings.Split(imageURL, "/static/")
-			if len(parts) == 2 {
-				relativePath = parts[1]
-			}
-		} else if !strings.HasPrefix(imageURL, "http://") && !strings.HasPrefix(imageURL, "https://") {
-			// 2. 如果不是 HTTP/HTTPS URL，视为相对路径（如 "images/xxx.jpg"）
-			relativePath = imageURL
-		}
-
-		// 如果识别出相对路径，尝试读取本地文件
+		relativePath := staticRelativePath(imageURL)
 		if relativePath != "" {
 			absPath := s.localStorage.GetAbsolutePath(relativePath)
 
-			// 使用工具函数转换为base64
-			base64Str, err := utils.ImageToBase64(absPath)
+			base64Str, err := utils.ImageToBase64WithLimit(absPath, maxVideoReferenceImageDataURIBytes)
 			if err == nil {
-				s.log.Infow("Converted local image to base64", "path", relativePath)
+				s.log.Infow("Converted local image to bounded base64", "path", relativePath, "encoded_bytes", len(base64Str))
 				return base64Str, nil
 			}
 			s.log.Warnw("Failed to convert local image to base64, will try URL", "error", err, "path", absPath)
 		}
 	}
 
-	// 如果本地读取失败或不是本地路径，尝试从URL下载并转换
-	base64Str, err := utils.ImageToBase64(imageURL)
+	// If local loading fails or the image is remote, download and encode it with the same size guard.
+	base64Str, err := utils.ImageToBase64WithLimit(imageURL, maxVideoReferenceImageDataURIBytes)
 	if err != nil {
 		return "", fmt.Errorf("failed to convert image to base64: %w", err)
 	}

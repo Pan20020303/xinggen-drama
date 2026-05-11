@@ -68,6 +68,16 @@ type GenerateStoryboardResult struct {
 	Total       int          `json:"total"`
 }
 
+type storyboardGenerationInput struct {
+	ScriptContent  string
+	CharacterList  string
+	SceneList      string
+	DramaID        string
+	CharacterCount int
+	SceneCount     int
+	SegmentCount   int
+}
+
 type storyboardCharacterLink struct {
 	StoryboardID uint `gorm:"column:storyboard_id"`
 	CharacterID  uint `gorm:"column:character_id"`
@@ -653,7 +663,7 @@ func (s *StoryboardService) buildStoryboardPrompt(scriptContent, characterList, 
 	return builder.String()
 }
 
-func (s *StoryboardService) GenerateStoryboard(userID uint, episodeID string, model string) (string, error) {
+func (s *StoryboardService) loadStoryboardGenerationInput(userID uint, episodeID string) (*storyboardGenerationInput, error) {
 	// 从数据库获取剧集信息
 	var episode struct {
 		ID            string
@@ -669,7 +679,7 @@ func (s *StoryboardService) GenerateStoryboard(userID uint, episodeID string, mo
 		First(&episode).Error
 
 	if err != nil {
-		return "", fmt.Errorf("剧集不存在或无权限访问")
+		return nil, fmt.Errorf("剧集不存在或无权限访问")
 	}
 
 	// 获取剧本内容
@@ -679,13 +689,13 @@ func (s *StoryboardService) GenerateStoryboard(userID uint, episodeID string, mo
 	} else if episode.Description != nil && *episode.Description != "" {
 		scriptContent = *episode.Description
 	} else {
-		return "", fmt.Errorf("剧本内容为空，请先生成剧集内容")
+		return nil, fmt.Errorf("剧本内容为空，请先生成剧集内容")
 	}
 
 	// 获取该剧本的所有角色
 	var characters []models.Character
 	if err := s.db.Where("drama_id = ?", episode.DramaID).Order("name ASC").Find(&characters).Error; err != nil {
-		return "", fmt.Errorf("获取角色列表失败: %w", err)
+		return nil, fmt.Errorf("获取角色列表失败: %w", err)
 	}
 
 	// 构建角色列表字符串（包含ID和名称）
@@ -719,6 +729,23 @@ func (s *StoryboardService) GenerateStoryboard(userID uint, episodeID string, mo
 		segmentCount = 1
 	}
 
+	return &storyboardGenerationInput{
+		ScriptContent:  scriptContent,
+		CharacterList:  characterList,
+		SceneList:      sceneList,
+		DramaID:        episode.DramaID,
+		CharacterCount: len(characters),
+		SceneCount:     len(scenes),
+		SegmentCount:   segmentCount,
+	}, nil
+}
+
+func (s *StoryboardService) GenerateStoryboard(userID uint, episodeID string, model string) (string, error) {
+	input, err := s.loadStoryboardGenerationInput(userID, episodeID)
+	if err != nil {
+		return "", err
+	}
+
 	// 创建异步任务（若存在同资源进行中的任务则复用，避免重复扣分）
 	task, created, err := s.taskService.CreateOrGetActiveTask("storyboard_generation", episodeID)
 	if err != nil {
@@ -733,26 +760,21 @@ func (s *StoryboardService) GenerateStoryboard(userID uint, episodeID string, mo
 	s.log.Infow("Generating storyboard asynchronously",
 		"task_id", task.ID,
 		"episode_id", episodeID,
-		"drama_id", episode.DramaID,
-		"script_length", len(scriptContent),
-		"segment_count", segmentCount,
-		"character_count", len(characters),
-		"characters", characterList,
-		"scene_count", len(scenes),
-		"scenes", sceneList)
+		"drama_id", input.DramaID,
+		"script_length", len(input.ScriptContent),
+		"segment_count", input.SegmentCount,
+		"character_count", input.CharacterCount,
+		"scene_count", input.SceneCount)
 
 	if err := s.dispatchStoryboardGeneration(StoryboardGenerationJobPayload{
-		UserID:        userID,
-		TaskID:        task.ID,
-		EpisodeID:     episodeID,
-		Model:         model,
-		ScriptContent: scriptContent,
-		CharacterList: characterList,
-		SceneList:     sceneList,
+		UserID:    userID,
+		TaskID:    task.ID,
+		EpisodeID: episodeID,
+		Model:     model,
 	}); err != nil {
 		s.log.Warnw("Failed to dispatch storyboard generation through task bus, fallback to local runner", "error", err, "task_id", task.ID)
 		s.runner.Submit("storyboard.generate", func() {
-			s.ProcessStoryboardGeneration(userID, task.ID, episodeID, model, scriptContent, characterList, sceneList)
+			s.ProcessStoryboardGeneration(userID, task.ID, episodeID, model, input.ScriptContent, input.CharacterList, input.SceneList)
 		})
 	}
 
@@ -777,6 +799,27 @@ func (s *StoryboardService) dispatchStoryboardGeneration(payload StoryboardGener
 }
 
 // ProcessStoryboardGeneration 后台处理故事板生成
+func (s *StoryboardService) ProcessStoryboardGenerationJob(payload StoryboardGenerationJobPayload) error {
+	input, err := s.loadStoryboardGenerationInput(payload.UserID, payload.EpisodeID)
+	if err != nil {
+		if payload.TaskID != "" {
+			_ = s.taskService.UpdateTaskError(payload.TaskID, err)
+		}
+		return err
+	}
+
+	s.ProcessStoryboardGeneration(
+		payload.UserID,
+		payload.TaskID,
+		payload.EpisodeID,
+		payload.Model,
+		input.ScriptContent,
+		input.CharacterList,
+		input.SceneList,
+	)
+	return nil
+}
+
 func (s *StoryboardService) ProcessStoryboardGeneration(userID uint, taskID, episodeID, model, scriptContent, characterList, sceneList string) {
 	// 更新任务状态为处理中
 	if err := s.taskService.UpdateTaskStatus(taskID, "processing", 10, "开始生成分镜头..."); err != nil {

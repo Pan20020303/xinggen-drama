@@ -40,9 +40,13 @@ type VideoOptions struct {
 	MotionLevel        int
 	CameraMotion       string
 	Seed               int64
+	GenerateAudio      *bool
+	Watermark          *bool
 	FirstFrameURL      string
 	LastFrameURL       string
 	ReferenceImageURLs []string
+	ReferenceVideoURLs []string
+	ReferenceVoiceURLs []string
 }
 
 type VideoOption func(*VideoOptions)
@@ -101,6 +105,18 @@ func WithSeed(seed int64) VideoOption {
 	}
 }
 
+func WithGenerateAudio(enabled bool) VideoOption {
+	return func(o *VideoOptions) {
+		o.GenerateAudio = &enabled
+	}
+}
+
+func WithWatermark(enabled bool) VideoOption {
+	return func(o *VideoOptions) {
+		o.Watermark = &enabled
+	}
+}
+
 func WithFirstFrame(url string) VideoOption {
 	return func(o *VideoOptions) {
 		o.FirstFrameURL = url
@@ -116,6 +132,18 @@ func WithLastFrame(url string) VideoOption {
 func WithReferenceImages(urls []string) VideoOption {
 	return func(o *VideoOptions) {
 		o.ReferenceImageURLs = urls
+	}
+}
+
+func WithReferenceVideos(urls []string) VideoOption {
+	return func(o *VideoOptions) {
+		o.ReferenceVideoURLs = urls
+	}
+}
+
+func WithReferenceVoices(urls []string) VideoOption {
+	return func(o *VideoOptions) {
+		o.ReferenceVoiceURLs = urls
 	}
 }
 

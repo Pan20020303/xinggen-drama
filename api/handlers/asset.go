@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
@@ -40,7 +41,7 @@ func (h *AssetHandler) CreateAsset(c *gin.Context) {
 	asset, err := h.assetService.CreateAsset(userID, &req)
 	if err != nil {
 		h.log.Errorw("Failed to create asset", "error", err)
-		response.InternalError(c, err.Error())
+		h.handleAssetError(c, err)
 		return
 	}
 
@@ -69,7 +70,7 @@ func (h *AssetHandler) UpdateAsset(c *gin.Context) {
 	asset, err := h.assetService.UpdateAsset(userID, uint(assetID), &req)
 	if err != nil {
 		h.log.Errorw("Failed to update asset", "error", err)
-		response.InternalError(c, err.Error())
+		h.handleAssetError(c, err)
 		return
 	}
 
@@ -91,7 +92,7 @@ func (h *AssetHandler) GetAsset(c *gin.Context) {
 
 	asset, err := h.assetService.GetAsset(userID, uint(assetID))
 	if err != nil {
-		response.NotFound(c, "素材不存在")
+		h.handleAssetError(c, err)
 		return
 	}
 
@@ -108,6 +109,14 @@ func (h *AssetHandler) ListAssets(c *gin.Context) {
 	var dramaID *string
 	if dramaIDStr := c.Query("drama_id"); dramaIDStr != "" {
 		dramaID = &dramaIDStr
+	}
+
+	var teamID *uint
+	if teamIDStr := c.Query("team_id"); teamIDStr != "" {
+		if id, err := strconv.ParseUint(teamIDStr, 10, 32); err == nil {
+			uid := uint(id)
+			teamID = &uid
+		}
 	}
 
 	var episodeID *uint
@@ -164,6 +173,7 @@ func (h *AssetHandler) ListAssets(c *gin.Context) {
 
 	req := &services.ListAssetsRequest{
 		DramaID:      dramaID,
+		TeamID:       teamID,
 		EpisodeID:    episodeID,
 		StoryboardID: storyboardID,
 		Type:         assetType,
@@ -178,7 +188,7 @@ func (h *AssetHandler) ListAssets(c *gin.Context) {
 	assets, total, err := h.assetService.ListAssets(userID, req)
 	if err != nil {
 		h.log.Errorw("Failed to list assets", "error", err)
-		response.InternalError(c, err.Error())
+		h.handleAssetError(c, err)
 		return
 	}
 
@@ -200,7 +210,7 @@ func (h *AssetHandler) DeleteAsset(c *gin.Context) {
 
 	if err := h.assetService.DeleteAsset(userID, uint(assetID)); err != nil {
 		h.log.Errorw("Failed to delete asset", "error", err)
-		response.InternalError(c, err.Error())
+		h.handleAssetError(c, err)
 		return
 	}
 
@@ -251,4 +261,16 @@ func (h *AssetHandler) ImportFromVideoGen(c *gin.Context) {
 	}
 
 	response.Success(c, asset)
+}
+
+func (h *AssetHandler) handleAssetError(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrTeamForbidden) {
+		response.Forbidden(c, "没有团队资源权限")
+		return
+	}
+	if strings.Contains(err.Error(), "not found") {
+		response.NotFound(c, "素材不存在")
+		return
+	}
+	response.InternalError(c, err.Error())
 }

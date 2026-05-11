@@ -40,6 +40,11 @@
           </template>
         </el-table-column>
         <el-table-column prop="credit_cost" label="扣分/次" min-width="110" />
+        <el-table-column label="百万Token价格" min-width="140">
+          <template #default="{ row }">
+            ¥{{ Number(row.token_price_per_million || 0).toFixed(2) }}
+          </template>
+        </el-table-column>
         <el-table-column prop="priority" label="优先级" min-width="90" />
         <el-table-column label="密钥" min-width="90">
           <template #default="{ row }">
@@ -75,6 +80,17 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑配置' : '新增配置'" width="640px" :close-on-click-modal="false">
+      <div class="dialog-tools">
+        <el-button type="primary" plain @click="triggerTsConfigImport">上传 TS 配置文件</el-button>
+        <span>解析模板中的 vendor 与 models，自动填入非密钥配置；API Key 仍需手动填写。</span>
+        <input
+          ref="tsConfigFileInputRef"
+          class="hidden-file-input"
+          type="file"
+          accept=".ts,.js,.txt,text/typescript,text/plain"
+          @change="handleTsConfigFileChange"
+        />
+      </div>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <el-form-item label="服务类型" prop="service_type">
           <el-select v-model="form.service_type" style="width: 100%" :disabled="isEdit">
@@ -132,6 +148,18 @@
           <div class="field-tip">该配置每次调用会扣除的积分（0 表示不扣分）。</div>
         </el-form-item>
 
+        <el-form-item label="每百万 Token 价格（元）" prop="token_price_per_million">
+          <el-input-number
+            v-model="form.token_price_per_million"
+            :min="0"
+            :max="1000000"
+            :precision="4"
+            :step="1"
+            style="width: 100%"
+          />
+          <div class="field-tip">用于团队数据看板估算真实消费金额：Token / 1,000,000 × 该价格。</div>
+        </el-form-item>
+
         <el-form-item label="优先级" prop="priority">
           <el-input-number v-model="form.priority" :min="0" :max="100" style="width: 100%" />
         </el-form-item>
@@ -163,6 +191,23 @@
         <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="tsModelSelectVisible" title="选择要导入的模型" width="760px" :close-on-click-modal="false">
+      <div v-if="pendingTsImport" class="ts-import-summary">
+        <strong>{{ pendingTsImport.vendor.name || pendingTsImport.vendor.id || pendingTsImport.fileName }}</strong>
+        <span>共识别到 {{ pendingTsImport.models.length }} 个 {{ serviceTypeLabel(form.service_type) }} 模型，请选择一条导入当前配置。</span>
+      </div>
+      <el-table :data="pendingTsImport?.models || []" size="small" border>
+        <el-table-column prop="name" label="显示名称" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="modelName" label="Model Name" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="type" label="类型" min-width="90" />
+        <el-table-column label="操作" width="110" fixed="right">
+          <template #default="{ row }">
+            <el-button type="primary" size="small" @click="confirmTsModelImport(row)">导入</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
   </div>
 </template>
 
@@ -188,13 +233,64 @@ const dialogVisible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
 const testing = ref(false)
+const tsModelSelectVisible = ref(false)
+const tsConfigFileInputRef = ref<HTMLInputElement>()
 const formRef = ref<FormInstance>()
 
-const providerOptions = ['openai', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
+type VendorModelType = AdminAIServiceType | 'tts'
+
+interface ImportedVendorInput {
+  key?: string
+  label?: string
+  type?: string
+  required?: boolean
+  placeholder?: string
+}
+
+interface ImportedVendorModel {
+  name?: string
+  modelName?: string
+  type?: VendorModelType
+  mode?: unknown
+  associationSkills?: string
+  audio?: unknown
+  durationResolutionMap?: unknown
+  voices?: unknown
+  think?: boolean
+}
+
+interface ImportedVendorConfig {
+  id?: string
+  version?: string
+  name?: string
+  author?: string
+  description?: string
+  icon?: string
+  inputs?: ImportedVendorInput[]
+  inputValues?: Record<string, string>
+  models?: ImportedVendorModel[]
+}
+
+interface PendingTsImport {
+  vendor: ImportedVendorConfig
+  models: ImportedVendorModel[]
+  source: string
+  fileName: string
+}
+
+const pendingTsImport = ref<PendingTsImport | null>(null)
+
+const providerOptions = ['openai', 'aliyun', 'dashscope', 'happyhorse', 'gemini', 'google', 'chatfire', 'doubao', 'volcengine', 'volces', 'runway', 'pika', 'minimax']
+
+const normalizeImportedProvider = (provider: string) => {
+  const normalized = provider.trim().toLowerCase()
+  if (normalized === 'happyhorse') return 'aliyun'
+  return normalized
+}
 
 const suggestedModels = computed(() => {
   if (activeTab.value === 'image') return ['gpt-image-1', 'doubao-vision', 'gemini-2.0-flash-exp']
-  if (activeTab.value === 'video') return ['doubao-seedance-1-5-pro-251215', 'runway', 'pika', 'MiniMax-Hailuo-02']
+  if (activeTab.value === 'video') return ['wan2.7-i2v', 'doubao-seedance-1-5-pro-251215', 'runway', 'pika', 'MiniMax-Hailuo-02']
   return ['gpt-4o-mini', 'gpt-4o', 'gemini-2.0-flash']
 })
 
@@ -208,6 +304,7 @@ const form = reactive({
   api_key_set: false,
   model: [] as string[],
   credit_cost: 0,
+  token_price_per_million: 0,
   endpoint: '',
   query_endpoint: '',
   priority: 0,
@@ -227,7 +324,8 @@ const rules: FormRules = {
   provider: [{ required: true, message: '请输入 provider', trigger: 'change' }],
   base_url: [{ required: true, message: '请输入 base_url', trigger: 'blur' }],
   model: [{ required: true, message: '请至少填写一个模型', trigger: 'change' }],
-  credit_cost: [{ required: true, message: '请输入单次扣分', trigger: 'change' }]
+  credit_cost: [{ required: true, message: '请输入单次扣分', trigger: 'change' }],
+  token_price_per_million: [{ required: true, message: '请输入每百万 Token 价格', trigger: 'change' }]
 }
 
 const loadConfigs = async () => {
@@ -252,6 +350,7 @@ const resetForm = () => {
   form.api_key_set = false
   form.model = []
   form.credit_cost = 0
+  form.token_price_per_million = 0
   form.endpoint = ''
   form.query_endpoint = ''
   form.priority = 0
@@ -266,6 +365,255 @@ const openCreateDialog = () => {
   dialogVisible.value = true
 }
 
+const serviceTypeLabel = (type: AdminAIServiceType) => {
+  const map: Record<AdminAIServiceType, string> = {
+    text: '文本',
+    image: '图片',
+    video: '视频'
+  }
+  return map[type] || type
+}
+
+const triggerTsConfigImport = () => {
+  tsConfigFileInputRef.value?.click()
+}
+
+const normalizeModelType = (type?: string): AdminAIServiceType | '' => {
+  if (type === 'text' || type === 'image' || type === 'video') return type
+  return ''
+}
+
+const isSecretInputKey = (key?: string) =>
+  Boolean(key && /(api[_-]?key|apikey|authorization|access[_-]?token|secret|password)/i.test(key))
+
+const getVendorBaseUrl = (vendor: ImportedVendorConfig) => {
+  const values = vendor.inputValues || {}
+  const direct = values.baseUrl || values.baseURL || values.base_url || values.url || ''
+  if (direct) return direct
+  const urlInput = (vendor.inputs || []).find((input) => input.type === 'url' && input.key && values[input.key])
+  return urlInput?.key ? values[urlInput.key] : ''
+}
+
+const extractVendorObjectLiteral = (source: string) => {
+  const match = source.match(/\b(?:const|let|var)\s+vendor\b[\s\S]*?=/)
+  if (!match?.index && match?.index !== 0) {
+    throw new Error('没有找到 const vendor 配置对象')
+  }
+
+  const start = source.indexOf('{', match.index + match[0].length)
+  if (start < 0) {
+    throw new Error('vendor 配置格式不完整')
+  }
+
+  let depth = 0
+  let quote = ''
+  let escaped = false
+  let lineComment = false
+  let blockComment = false
+
+  for (let i = start; i < source.length; i += 1) {
+    const char = source[i]
+    const next = source[i + 1]
+
+    if (lineComment) {
+      if (char === '\n') lineComment = false
+      continue
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false
+        i += 1
+      }
+      continue
+    }
+    if (quote) {
+      if (escaped) {
+        escaped = false
+      } else if (char === '\\') {
+        escaped = true
+      } else if (char === quote) {
+        quote = ''
+      }
+      continue
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true
+      i += 1
+      continue
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true
+      i += 1
+      continue
+    }
+    if (char === '"' || char === '\'' || char === '`') {
+      quote = char
+      continue
+    }
+    if (char === '{') depth += 1
+    if (char === '}') {
+      depth -= 1
+      if (depth === 0) return source.slice(start, i + 1)
+    }
+  }
+
+  throw new Error('vendor 配置对象括号没有闭合')
+}
+
+const parseVendorConfigFromTs = (source: string): ImportedVendorConfig => {
+  const literal = extractVendorObjectLiteral(source)
+  const vendor = Function(`"use strict"; return (${literal});`)() as ImportedVendorConfig
+  if (!vendor || typeof vendor !== 'object') {
+    throw new Error('vendor 配置解析结果无效')
+  }
+  if (!Array.isArray(vendor.models) || vendor.models.length === 0) {
+    throw new Error('vendor.models 不能为空')
+  }
+  return vendor
+}
+
+const sanitizeTsAdapterSource = (source: string) =>
+  source.replace(
+    /((?:api[_-]?key|apikey|authorization|access[_-]?token|secret|password)\s*:\s*)(['"`])(?:\\.|(?!\2)[\s\S])*?\2/gi,
+    '$1$2$2'
+  )
+
+const safeVendorMetadata = (vendor: ImportedVendorConfig) => {
+  const safeInputValues = Object.fromEntries(
+    Object.entries(vendor.inputValues || {}).filter(([key]) => !isSecretInputKey(key))
+  )
+  return {
+    id: vendor.id || '',
+    version: vendor.version || '',
+    name: vendor.name || '',
+    author: vendor.author || '',
+    description: vendor.description || '',
+    inputs: (vendor.inputs || []).map((input) => ({
+      key: input.key || '',
+      label: input.label || '',
+      type: input.type || 'text',
+      required: Boolean(input.required),
+      placeholder: input.placeholder || ''
+    })),
+    inputValues: safeInputValues
+  }
+}
+
+const safeParseSettings = () => {
+  if (!form.settings.trim()) return {}
+  try {
+    const parsed = JSON.parse(form.settings)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : { previous_settings: form.settings }
+  } catch {
+    return { previous_settings: form.settings }
+  }
+}
+
+const buildTsImportSettings = (vendor: ImportedVendorConfig, model: ImportedVendorModel, source: string, fileName: string) => {
+  const sanitizedSource = sanitizeTsAdapterSource(source)
+  const canStoreSource = sanitizedSource.length <= 45000
+  return JSON.stringify(
+    {
+      ...safeParseSettings(),
+      ts_adapter: {
+        source: 'uploaded_ts_file',
+        file_name: fileName,
+        imported_at: new Date().toISOString(),
+        vendor: safeVendorMetadata(vendor),
+        model: {
+          name: model.name || '',
+          modelName: model.modelName || '',
+          type: model.type || '',
+          mode: model.mode,
+          associationSkills: model.associationSkills || '',
+          audio: model.audio,
+          durationResolutionMap: model.durationResolutionMap,
+          voices: model.voices,
+          think: model.think
+        },
+        source_code: canStoreSource ? sanitizedSource : '',
+        source_omitted: !canStoreSource
+      }
+    },
+    null,
+    2
+  )
+}
+
+const filterModelsForCurrentService = (vendor: ImportedVendorConfig) => {
+  const currentType = form.service_type
+  return (vendor.models || []).filter((model) => normalizeModelType(model.type) === currentType && model.modelName)
+}
+
+const applyImportedTsModel = (vendor: ImportedVendorConfig, model: ImportedVendorModel, source: string, fileName: string) => {
+  const nextType = normalizeModelType(model.type)
+  const modelName = model.modelName?.trim()
+  if (!nextType || !modelName) {
+    ElMessage.warning('所选模型缺少 type 或 modelName，无法导入')
+    return
+  }
+  if (isEdit.value && form.service_type !== nextType) {
+    ElMessage.warning(`当前配置是${serviceTypeLabel(form.service_type)}类型，不能导入${serviceTypeLabel(nextType)}模型`)
+    return
+  }
+
+  form.service_type = nextType
+  form.name = model.name?.trim() || modelName
+  const importedProvider = vendor.id?.trim() || vendor.name?.trim() || form.provider
+  form.provider = normalizeImportedProvider(importedProvider)
+  form.base_url = getVendorBaseUrl(vendor) || form.base_url
+  form.model = [modelName]
+  form.settings = buildTsImportSettings(vendor, model, source, fileName)
+
+  if (!form.base_url) {
+    ElMessage.warning('TS 文件没有识别到 baseUrl，请手动填写 BaseURL')
+  } else {
+    ElMessage.success('已从 TS 配置文件导入模型信息，API Key 请手动填写')
+  }
+}
+
+const confirmTsModelImport = (model: ImportedVendorModel) => {
+  if (!pendingTsImport.value) return
+  applyImportedTsModel(
+    pendingTsImport.value.vendor,
+    model,
+    pendingTsImport.value.source,
+    pendingTsImport.value.fileName
+  )
+  tsModelSelectVisible.value = false
+  pendingTsImport.value = null
+}
+
+const handleTsConfigFileChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  if (!/\.(ts|js|txt)$/i.test(file.name)) {
+    ElMessage.warning('请上传 .ts、.js 或 .txt 模板文件')
+    return
+  }
+
+  try {
+    const source = await file.text()
+    const vendor = parseVendorConfigFromTs(source)
+    const models = filterModelsForCurrentService(vendor)
+    if (models.length === 0) {
+      ElMessage.warning(`该 TS 文件里没有 ${serviceTypeLabel(form.service_type)} 类型的可导入模型`)
+      return
+    }
+    if (models.length === 1) {
+      applyImportedTsModel(vendor, models[0], source, file.name)
+      return
+    }
+    pendingTsImport.value = { vendor, models, source, fileName: file.name }
+    tsModelSelectVisible.value = true
+  } catch (error: any) {
+    ElMessage.error(error?.message || 'TS 配置文件解析失败')
+  }
+}
+
 const openEditDialog = (row: AdminAIServiceConfigView) => {
   isEdit.value = true
   form.id = row.id
@@ -277,6 +625,7 @@ const openEditDialog = (row: AdminAIServiceConfigView) => {
   form.api_key_set = Boolean(row.api_key_set)
   form.model = Array.isArray(row.model) ? row.model.slice() : []
   form.credit_cost = row.credit_cost ?? 0
+  form.token_price_per_million = row.token_price_per_million ?? 0
   form.endpoint = row.endpoint || ''
   form.query_endpoint = row.query_endpoint || ''
   form.priority = row.priority || 0
@@ -308,6 +657,7 @@ const handleSubmit = async () => {
         api_key: form.api_key,
         model: form.model,
         credit_cost: form.credit_cost,
+        token_price_per_million: form.token_price_per_million,
         endpoint: form.endpoint || undefined,
         query_endpoint: form.query_endpoint || undefined,
         priority: form.priority,
@@ -323,6 +673,7 @@ const handleSubmit = async () => {
         api_key: form.api_key.trim() ? form.api_key : undefined,
         model: form.model,
         credit_cost: form.credit_cost,
+        token_price_per_million: form.token_price_per_million,
         endpoint: form.endpoint || undefined,
         query_endpoint: form.query_endpoint || '',
         priority: form.priority,
@@ -361,6 +712,7 @@ const toggleActive = async (row: AdminAIServiceConfigView, val: boolean) => {
       base_url: row.base_url,
       model: Array.isArray(row.model) ? row.model : [],
       credit_cost: row.credit_cost ?? 0,
+      token_price_per_million: row.token_price_per_million ?? 0,
       endpoint: row.endpoint || undefined,
       query_endpoint: row.query_endpoint || '',
       priority: row.priority || 0,
@@ -542,5 +894,40 @@ onMounted(() => {
   margin-top: 6px;
   font-size: 12px;
   color: #9CA3AF;
+}
+
+.dialog-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid #E8E6E1;
+  border-radius: 4px;
+  background: rgba(61, 90, 128, 0.05);
+  color: #6B7280;
+  font-size: 12px;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.ts-import-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid #E8E6E1;
+  border-radius: 4px;
+  background: rgba(61, 90, 128, 0.05);
+  color: #6B7280;
+  font-size: 12px;
+}
+
+.ts-import-summary strong {
+  color: #2D2D2D;
+  font-size: 14px;
 }
 </style>

@@ -1,6 +1,7 @@
 export interface Asset {
   id: string
   drama_id?: string
+  team_id?: number
   episode_id?: string
   storyboard_id?: string
   storyboard_num?: number
@@ -47,6 +48,7 @@ export interface AssetCollection {
 
 export interface CreateAssetRequest {
   drama_id?: string
+  team_id?: number
   name: string
   description?: string
   type: AssetType
@@ -76,6 +78,7 @@ export interface UpdateAssetRequest {
 
 export interface ListAssetsParams {
   drama_id?: string
+  team_id?: number
   episode_id?: string
   storyboard_id?: string
   type?: 'image' | 'video' | 'audio'

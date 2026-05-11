@@ -11,6 +11,13 @@ interface CustomAxiosInstance extends Omit<AxiosInstance, 'get' | 'post' | 'put'
   delete<T = any>(url: string, config?: AxiosRequestConfig): Promise<T>
 }
 
+type APIErrorPayload = {
+  error?: {
+    message?: string
+  }
+  message?: string
+}
+
 const request = axios.create({
   baseURL: '/api/v1',
   timeout: 600000, // 10分钟超时，匹配后端AI生成接口
@@ -102,10 +109,22 @@ request.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
+
+    if (config.data instanceof FormData) {
+      const headers = AxiosHeaders.from(config.headers)
+      headers.delete('Content-Type')
+      config.headers = headers
+    }
+
     return config
   },
-  (error: AxiosError) => {
-    return Promise.reject(error)
+  (error: AxiosError<APIErrorPayload>) => {
+    const message =
+      error.response?.data?.error?.message ||
+      error.response?.data?.message ||
+      error.message ||
+      '请求失败'
+    return Promise.reject(new Error(message))
   }
 )
 
@@ -154,7 +173,12 @@ request.interceptors.response.use(
       }
     }
 
-    return Promise.reject(error)
+    const message =
+      error.response?.data?.error?.message ||
+      error.response?.data?.message ||
+      error.message ||
+      '请求失败'
+    return Promise.reject(new Error(message))
   }
 )
 
